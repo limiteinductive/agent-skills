@@ -57,7 +57,7 @@ Iterate until all **6 MUST-PASS** gates pass (dense numbers ≤1.25/100w, max de
 ### Stage 6 — Dual Independent Cold Audits → Final Polish
 Run two fresh, zero-history, read-only reviewers from different model families in parallel:
 - **Cold Fact & Math Auditor:** Verifies every equation, proof, `numbers.tex` macro, figure axis, table value, and BibTeX entry against raw JSONs and source code.
-- **Cold Human Peer & Anti-Slop Reader:** Reads **ONLY** the compiled PDF/source with zero lab context (catches semantic omissions automated gates miss: euphemistic phrasing, omitted experimental arms, undefined lab terms, terminology drift across figures/tables, missing related-work positioning).
+- **Cold Human Peer & Anti-Slop Reader (Causal Read):** Reads **ONLY** the compiled PDF/source with zero lab context, **strictly chunk by chunk left-to-right without looking ahead** (a *causal read* prevents bidirectional attention from masking undefined forward references, abrupt jumps, missing intuition, or terminology drift across figures/tables — catching semantic omissions that automated gates miss).
 
 Apply confirmed P0/P1 fixes in one single-author pass, then re-run LaTeX compile, `check_paper_quality_gates.py`, and raster QA on touched pages before delivery.
 
