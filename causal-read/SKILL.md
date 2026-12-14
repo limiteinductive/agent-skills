@@ -25,11 +25,13 @@ If this conversation already drafted or knows the document well, delegate the ca
    python3 <SKILL_DIR>/scripts/causal_chunker.py chunk <path> --index i [--max-words 350]
    ```
    Before fetching chunk `i + 1`, record any **material** human-readability friction you feel *right now*:
+   - **What before Why (Chunk 1 & section openings):** on chunk 1 (and major section openings), check whether a busy human immediately knows *why* they are reading this before being dropped into setup, details, or a parable — buried stakes are the #1 reader drop-off point.
    - **Forward reference / undefined term:** symbol, acronym, codename, or concept used before it is introduced.
    - **Missing *Why* / abrupt jump:** new section, equation, or diff hunk arrives without motivation from what preceded it.
-   - **Cognitive load / re-reading:** tangled sentences, dense number walls, or logic leaps that force a human to re-read or backtrack.
+   - **Cognitive load / void prose:** tangled sentences, dense number walls, or logic leaps that force backtracking — *and* smooth, well-formatted paragraphs that add no new information or leave surprising claims unexplained.
    - **Engagement & clarity:** note where a busy human reader would lean forward vs. glaze over, skim, or lose the thread.
 3. **Synthesize only after the final chunk:**
-   - **Plain-English readability verdict:** Does the piece carry a cold human reader effortlessly from start to finish, or where does comprehension or attention break?
+   - **Blind reconstruction (before checking any author notes):** In 2–4 crisp bullets from the text alone, state the stakes/problem motivating the piece, the core takeaway/mechanism, and (when applicable) what is distinct from the status quo or simpler alternative. Any gap here is a primary failure even if the prose reads smoothly.
+   - **Plain-English readability verdict:** Does the piece carry a cold human reader effortlessly from start to finish, or where does comprehension, motivation, or attention break?
    - **Causal friction log:** List only chunks with real friction (chunk index/label, exact confusion or drag at that moment, and whether a later chunk resolved it too late).
    - **Top 3–5 concrete readability fixes:** Highest-leverage edits to make the human read smoother (move a definition earlier, add a 1-sentence bridge, replace jargon with plain English, cut a tangent, split a dense paragraph).
