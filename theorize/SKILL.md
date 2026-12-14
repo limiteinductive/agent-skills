@@ -27,6 +27,14 @@ Use concrete cases as evidence about the structure. Prefer examples and
 experiments that distinguish rival explanations over accumulating more
 instances of an already familiar pattern.
 
+Try to break the conjecture, computationally when useful. Across failures,
+look for a common obstruction or missing distinction that explains both
+the successes and the counterexamples without patching each separately.
+
+Ask where the same structure is already understood, perhaps in a simpler
+setting or another field. What makes the argument work there, and what
+would play that role here?
+
 ## Make the Theory Earn Its Keep
 
 Judge a formulation by **consequences per assumption**:
