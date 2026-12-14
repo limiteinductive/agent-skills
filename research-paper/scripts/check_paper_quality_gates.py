@@ -574,13 +574,23 @@ def parse_pdf_bbox(
                 has_punct = bool(re.search(r"[.?!](?:\s|$|\)|\]|\")", ptxt))
                 avg_lw = len(words) / max(1, len(sp))
 
-                if (
+                is_standard_prose = (
                     len(alpha_words) >= 16
                     and (len(alpha_words) / max(1, len(words))) >= 0.48
                     and (func_cnt / max(1, len(alpha_words))) >= 0.13
                     and avg_lw >= 4.5
                     and has_punct
-                ):
+                )
+                is_numeric_prose = (
+                    len(alpha_words) >= 4
+                    and len(words) >= 8
+                    and func_cnt >= 2
+                    and (func_cnt / max(1, len(alpha_words))) >= 0.15
+                    and avg_lw >= 4.5
+                    and has_punct
+                    and len(DENSE_NUM_RE.findall(ptxt)) >= 3
+                )
+                if is_standard_prose or is_numeric_prose:
                     raw_prose_paras.append((pno, sp[0][0] - b_left, ptxt))
                 else:
                     non_prose_texts.append((pno, ptxt))
@@ -606,7 +616,7 @@ def parse_pdf_bbox(
 
     return (
         total_pages,
-        min(total_pages, ref_page_idx),
+        min(total_pages + 1, ref_page_idx),
         prose,
         captions,
         non_prose_texts,
@@ -647,30 +657,37 @@ def measure_visual_pages(
             stderr=subprocess.DEVNULL,
         )
         imgs = sorted(glob.glob(out_prefix + "*.pgm") + glob.glob(out_prefix + "*.png"))
-        full_inks: list[float] = []
-        box_inks: list[float] = []
-        white_rows: list[float] = []
+        full_inks_mean_pool: list[float] = []
+        full_inks_all: list[float] = []
+        box_inks_mean_pool: list[float] = []
+        box_inks_all: list[float] = []
+        white_rows_mean_pool: list[float] = []
         for idx, img_path in enumerate(imgs, 1):
-            if idx == 1 and len(imgs) > 2:
-                continue
             arr = np.asarray(Image.open(img_path), dtype=np.uint8)
             ink = arr < 235
-            full_inks.append(float(ink.mean()))
+            fi = float(ink.mean())
+            full_inks_all.append(fi)
+            skip_mean = idx == 1 and len(imgs) > 2
+            if not skip_mean:
+                full_inks_mean_pool.append(fi)
             row_has_ink = ink.mean(axis=1) > 0.005
             col_has_ink = ink.mean(axis=0) > 0.005
             if row_has_ink.any() and col_has_ink.any():
                 r_idx = np.where(row_has_ink)[0]
                 c_idx = np.where(col_has_ink)[0]
                 sub = ink[r_idx[0] : r_idx[-1] + 1, c_idx[0] : c_idx[-1] + 1]
-                box_inks.append(float(sub.mean()))
-                white_rows.append(float((sub.mean(axis=1) < 0.005).mean()))
+                bi = float(sub.mean())
+                box_inks_all.append(bi)
+                if not skip_mean:
+                    box_inks_mean_pool.append(bi)
+                    white_rows_mean_pool.append(float((sub.mean(axis=1) < 0.005).mean()))
 
     return {
-        "full_ink_mean": statistics.mean(full_inks) * 100.0 if full_inks else 0.0,
-        "full_ink_max": max(full_inks) * 100.0 if full_inks else 0.0,
-        "box_ink_mean": statistics.mean(box_inks) * 100.0 if box_inks else 0.0,
-        "box_ink_max": max(box_inks) * 100.0 if box_inks else 0.0,
-        "white_rows_mean": statistics.mean(white_rows) * 100.0 if white_rows else 0.0,
+        "full_ink_mean": statistics.mean(full_inks_mean_pool) * 100.0 if full_inks_mean_pool else 0.0,
+        "full_ink_max": max(full_inks_all) * 100.0 if full_inks_all else 0.0,
+        "box_ink_mean": statistics.mean(box_inks_mean_pool) * 100.0 if box_inks_mean_pool else 0.0,
+        "box_ink_max": max(box_inks_all) * 100.0 if box_inks_all else 0.0,
+        "white_rows_mean": statistics.mean(white_rows_mean_pool) * 100.0 if white_rows_mean_pool else 0.0,
     }
 
 
@@ -721,8 +738,10 @@ def inspect_tex_companion(
     pdf_path: Path, tex_dir: Path | None
 ) -> tuple[list[tuple[str, int, str]], set[str], list[str]]:
     """Load .tex paragraphs/lines for source pinpointing, visual numbers, and .log warnings."""
-    if tex_dir is None or not tex_dir.is_dir():
+    if tex_dir is None:
         return [], set(), []
+    if not tex_dir.is_dir():
+        raise FileNotFoundError(f"TeX directory not found: {tex_dir}")
 
     macros: dict[str, str] = {}
     for tf in sorted(tex_dir.rglob("*.tex")):
@@ -856,7 +875,12 @@ def evaluate_paper(
     tex_index, tex_visual_nums, log_warnings = inspect_tex_companion(pdf_path, tex_dir)
 
     full_prose = "\n\n".join(t for _, t in prose)
-    n_words = max(1, count_words(full_prose))
+    raw_words = count_words(full_prose)
+    if raw_words == 0:
+        raise RuntimeError(
+            "Extracted zero body prose words from PDF (scanned/image-only PDF or parser failure)."
+        )
+    n_words = raw_words
     body_pages = max(1, ref_page_idx - 1)
 
     cleaned_prose = clean_prose_for_numbers(full_prose)
@@ -1501,6 +1525,20 @@ def main() -> int:
         return 2
 
     tex_dir = args.tex_dir
+    if tex_dir is not None and not tex_dir.is_dir():
+        err = {
+            "ok": False,
+            "error": {
+                "code": "TEX_DIR_NOT_FOUND",
+                "message": f"TeX directory not found: {tex_dir}",
+                "hint": "Pass an existing --tex-dir or omit it / use --no-tex.",
+            },
+        }
+        if args.json:
+            print(json.dumps(err))
+        else:
+            print(f"Error: {err['error']['message']}", file=sys.stderr)
+        return 2
     if not args.no_tex and tex_dir is None:
         candidate = args.pdf.parent
         if any(candidate.glob("*.tex")):
