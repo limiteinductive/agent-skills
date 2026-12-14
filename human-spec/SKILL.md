@@ -25,5 +25,9 @@ description: >-
 ## Optional Tooling
 
 Resolve `<SKILL_DIR>` from the loaded `SKILL.md` path:
-- **Starting template:** Copy `<SKILL_DIR>/resources/HUMAN_SPEC.template.md` to `HUMAN_SPEC.md` at the repo root (leaving any existing spec untouched) and point `AGENTS.md` at it.
-- **Diff tracking (optional, Python 3.9+):** `<SKILL_DIR>/scripts/spec_diff_hook.py` tracks per-conversation snapshots and emits unified diffs whenever the human edits `HUMAN_SPEC.md` (returning `{}` on unchanged/missing specs or errors; supports `HUMAN_SPEC_FILENAME`, `HUMAN_SPEC_STATE_DIR`, and `HUMAN_SPEC_MULTI_TRACK=1` for multi-track repos). Wire it into a pre-turn hook if your environment supports one, or simply read `HUMAN_SPEC.md` directly.
+- **Starting template (human-driven):** The human creates `HUMAN_SPEC.md` at the repo root (or asks an agent to copy `<SKILL_DIR>/resources/HUMAN_SPEC.template.md` — never create or overwrite `HUMAN_SPEC.md` without explicit permission).
+- **Standalone diff CLI (optional, Python 3.9+):** Read `HUMAN_SPEC.md` directly by default. To track per-session snapshots and unified diffs of observed changes, run:
+  ```bash
+  python3 <SKILL_DIR>/scripts/spec_diff.py --root . --session <id> [--multi-track] [--json]
+  ```
+  Emits the initial snapshot on first run, a unified diff when the file changes, or empty stdout when unchanged (also supports `--filename` / `HUMAN_SPEC_FILENAME` and `--state-dir` / `HUMAN_SPEC_STATE_DIR`). Any harness integration adapter lives outside this skill.

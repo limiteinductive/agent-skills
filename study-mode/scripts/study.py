@@ -80,9 +80,9 @@ def parse_ts(raw: str | None) -> datetime:
 def default_home() -> Path:
     if env := os.environ.get("STUDY_MODE_HOME"):
         return Path(env).expanduser()
-    codex = os.environ.get("CODEX_HOME")
-    base = Path(codex).expanduser() if codex else Path.home() / ".codex"
-    return base / "study-mode"
+    if xdg := os.environ.get("XDG_DATA_HOME"):
+        return Path(xdg).expanduser() / "study-mode"
+    return Path.home() / ".study-mode"
 
 
 def default_store_path() -> Path:

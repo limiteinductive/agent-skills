@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Optional passive 1-line time-meter hook for turn-based LLM study sessions.
+"""Optional passive 1-line time-meter script for turn-based LLM study sessions.
 
 Usage:
-  UserPromptSubmit / PreInvocation:
+  Before a user turn:
     python3 <SKILL_DIR>/scripts/study_meter.py [--session-key <id>]
-  Optional Stop / PostInvocation (records assistant completion so dt_reply excludes LLM generation time):
+  Optional after an assistant turn (records completion so dt_reply excludes LLM generation time):
     python3 <SKILL_DIR>/scripts/study_meter.py --mark-assistant [--session-key <id>]
 
 Emits one ~15-token line on prompt submit. Never blocks, never modifies study memory,
@@ -26,9 +26,10 @@ SESSION_BREAK_SECS = 1800  # 30 minutes idle starts a fresh session counter.
 def meter_path() -> Path:
     if env := os.environ.get("STUDY_MODE_HOME"):
         base = Path(env).expanduser()
+    elif xdg := os.environ.get("XDG_DATA_HOME"):
+        base = Path(xdg).expanduser() / "study-mode"
     else:
-        codex = os.environ.get("CODEX_HOME")
-        base = (Path(codex).expanduser() if codex else Path.home() / ".codex") / "study-mode"
+        base = Path.home() / ".study-mode"
     return base / "meter.json"
 
 
