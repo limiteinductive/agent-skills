@@ -83,6 +83,27 @@ def _unwrap_record(item: dict[str, Any]) -> dict[str, Any]:
                 sn = _pick_first(uleg, ("screen_name", "name"))
                 if sn and not cur.get("screen_name"):
                     cur["screen_name"] = sn
+    # Extract thread-style records with a `posts` list (e.g. JSONL thread exports).
+    posts = cur.get("posts")
+    if isinstance(posts, list) and posts:
+        first_post = next((p for p in posts if isinstance(p, dict)), None)
+        if first_post is not None:
+            texts = [
+                re.sub(r"\s+", " ", p["text"]).strip()
+                for p in posts
+                if isinstance(p, dict) and isinstance(p.get("text"), str) and p["text"].strip()
+            ]
+            if texts and not _pick_first(cur, ("note_tweet_text", "full_text", "text", "tweet_text", "content", "body")):
+                cur["full_text"] = " || ".join(texts)
+            if not _pick_first(cur, ("screen_name", "username", "author", "handle", "user_name", "name")):
+                if first_post.get("author"):
+                    cur["author"] = first_post["author"]
+            if not cur.get("id_str") and cur.get("bookmark_id"):
+                cur["id_str"] = cur["bookmark_id"]
+            if any(isinstance(p, dict) and p.get("images") for p in posts):
+                cur["media"] = True
+            if len(posts) > 1:
+                cur["post_count"] = len(posts)
     return cur
 
 
@@ -142,6 +163,8 @@ def _normalize_record(item: Any, max_chars: int) -> tuple[str, dict[str, Any]] |
         rec["date"] = created_at
     if url:
         rec["url"] = url
+    if isinstance(inner.get("post_count"), int) and inner["post_count"] > 1:
+        rec["post_count"] = inner["post_count"]
     if isinstance(likes, (int, float)) or (isinstance(likes, str) and likes.strip().isdigit()):
         rec["likes"] = int(likes)
     if isinstance(bookmarks, (int, float)) or (isinstance(bookmarks, str) and bookmarks.strip().isdigit()):
@@ -165,6 +188,8 @@ def _collect_json_items(data: Any) -> list[Any]:
 def _extract_raw_items(path: Path) -> list[Any]:
     raw = path.read_text(encoding="utf-8-sig", errors="replace")
     suffix = path.suffix.lower()
+    if suffix in {".jsonl", ".ndjson"}:
+        return [json.loads(ln) for ln in raw.splitlines() if ln.strip()]
     if suffix in {".json", ".js"}:
         return _collect_json_items(json.loads(_strip_js_wrapper(raw)))
     if suffix == ".csv":

@@ -104,6 +104,29 @@ class TestExtractBookmarks(unittest.TestCase):
         self.assertEqual(rc3, 2)
         self.assertEqual(err3["error"]["code"], "INVALID_ARG")
 
+    def test_jsonl_thread_posts_export(self) -> None:
+        jl = Path(self.tmp.name) / "x-bookmarks.jsonl"
+        jl.write_text(
+            json.dumps({
+                "bookmark_id": "99",
+                "url": "https://x.com/alice/status/99",
+                "posts": [
+                    {"author": "alice", "text": "Post one hook.", "images": [{"photo": "p1"}]},
+                    {"author": "alice", "text": "Post two mechanism.", "images": []},
+                ],
+            }) + "\n",
+            encoding="utf-8",
+        )
+        rc, res = self.run_cli(str(jl), "--json")
+        self.assertEqual(rc, 0)
+        self.assertEqual(res["returned"], 1)
+        item = res["items"][0]
+        self.assertEqual(item["author"], "alice")
+        self.assertEqual(item["post_count"], 2)
+        self.assertTrue(item["has_media"])
+        self.assertIn("Post one hook.", item["text"])
+        self.assertIn("Post two mechanism.", item["text"])
+
 
 if __name__ == "__main__":
     unittest.main()
