@@ -19,7 +19,7 @@ Turn raw experimental logs, code, or an overcrowded draft into a restrained, pub
 1. **Critique with a diverse cold panel; write with ONE author.** Independent cold reviewers from different model families catch overclaims, math bugs, and AI slop; one cohesive author writes the prose so voice stays unified.
 2. **Blank-sheet rewrite over incremental patching.** If refactoring an existing draft, archive it intact (e.g., `archive/v1/`) and write from empty files so bad structure cannot anchor the rewrite.
 3. **Zero hand-typed numbers.** One deterministic script (`build_figures.py`) reads immutable raw JSONs/ledgers/code directly and emits `figures/numbers.tex` macros, vector figures, and `booktabs` tables. Prose cites only macros.
-4. **Cut noise, never mechanism.** Lock ONE unifying thesis and problem tension. Cut chronological lab logs, redundant sweeps, and table-echoing number walls so the main body (6–8 pages) breathes — but *keep* the concrete failure case, why simpler alternatives fail, and the mechanistic explanation of key results.
+4. **Cut hype and noise, never honest motivation or mechanism.** Lock ONE unifying thesis and problem tension. Cut chronological lab logs, redundant sweeps, and table-echoing number walls so the main body (6–8 pages) breathes — but *keep* the concrete failure case, why simpler alternatives fail, and the mechanistic explanation of key results. When cutting an overclaim, always replace it with the true, accurately scoped motivation (anchored in verified literature, with guardrails against false equivalence) rather than bloodless minimalism.
 5. **Trace every claim, equation, and citation to primary artifacts.** Never transcribe numbers, method details, or BibTeX entries from conversational memory. Label evidence status explicitly when mixing **measured/matched** runs, **published/non-matched** baselines, and **pending** experiments.
 
 ## The 7-Stage Pipeline
@@ -30,6 +30,7 @@ Turn raw experimental logs, code, or an overcrowded draft into a restrained, pub
 - Verify every catch against code/data, cut tangential sprawl, and lock with the user:
   - **Problem tension:** What concretely breaks in the status quo, and why the obvious simpler fix fails.
   - **One unifying thesis & core mechanism:** The single insight or invariant that resolves the tension.
+  - **Novelty delta ("What is distinct here"):** What closest prior work explains vs. the exact 2–3 things this paper shows that prior work does not.
   - **Rival explanations to rule out:** What a skeptical reader would assume explains the result instead, and which control/ablation kills it (flagging any 1–2 missing controls to run before writing).
 
 ### Stage 1 — Parallel Cold Blueprint + Mathematical Spine (Read-Only, Non-Overlapping)
@@ -46,8 +47,8 @@ Run two cold read-only roles in parallel:
 
 ### Stage 3 — Single-Author Blank-Sheet LaTeX Write
 Start from `<SKILL_DIR>/templates/main.tex` (or the target venue template) and write `main.tex`, `refs.bib`, and `sections/*.tex` in one cohesive voice:
-- **Abstract:** ≤170 words, 1–2 short paragraphs, plain English first, near-zero opaque decimals, ending with an explicit 1-sentence conclusion.
-- **Earned motivation & flow:** Never skip the Introduction (even in technical reports) or open with generic filler ("X has received growing attention"). Open with the concrete failure/tension and Figure 1 on Page 1–2. Before introducing any equation, algorithm, or theorem, make the reader feel the exact question it resolves.
+- **Abstract (Why on Sentence 1):** ≤170 words, 1–2 short paragraphs, plain English first, near-zero opaque decimals. **Sentence 1 MUST state Why / live field stakes** (what assumption or debate is at issue) before introducing the setup/method as the instrument that tests it, then the result/reversal, ending with an explicit 1-sentence conclusion. Never bury motivation at the end.
+- **Introduction (Why before What):** Never skip the Introduction (even in technical reports), open with generic filler ("X has received growing attention"), or open cold on a toy setup/parable. **Paragraph 1 MUST establish Why before What** — anchor in the concrete live research question and closest recent literature in the first 3–4 sentences, *then* introduce the concrete example/setup in Paragraph 2 ("To isolate that question..."), with Figure 1 on Page 1–2. Include a crisp, zero-hype **"What is distinct here"** paragraph contrasting what prior work explains against this paper's exact 2–3 contributions. Before introducing any equation, algorithm, or theorem, make the reader feel the exact question it resolves.
 - **Justify design choices:** State *why* each non-obvious method component exists over the simpler alternative (what fails without it); avoid spec-sheet declarations.
 - **Interpret, never read aloud:** Prose explains *why* the result happened (the mechanism behind the numbers, or honestly flags when the mechanism remains open) — never reads table rows aloud, walks away from a surprising finding uninterpreted, or echoes the same decimals across abstract, body, table, and caption.
 - **Captions & caveats:** Short 1–2 sentence captions (≤35 words). Place caveats (seed count, cost, scope limits) directly beside the claim they qualify.
@@ -67,8 +68,11 @@ Iterate until all **6 MUST-PASS** gates pass (dense numbers ≤1.25/100w, max de
 
 ### Stage 6 — Dual Independent Cold Audits → Final Polish
 Run two fresh, zero-history, read-only reviewers from different model families in parallel:
-- **Cold Fact & Math Auditor:** Verifies every equation, proof, `numbers.tex` macro, figure axis, table value, and BibTeX entry against raw JSONs and source code.
-- **Cold Human Peer & Substance Reader (Causal Read):** Reads **ONLY** the compiled PDF/source with zero lab context, **strictly chunk by chunk left-to-right without looking ahead** (a *causal read* prevents bidirectional attention from masking undefined forward references, abrupt jumps, or terminology drift). Must independently reconstruct from the manuscript alone: (1) the central failure/tension, (2) why the simpler alternative fails, (3) the core mechanism, and (4) which evidence rules out rival explanations — then compare that reconstruction against the Stage 0 lock. Flags as P1 blockers: missing/unsupported reconstruction links, **causal-read breaks** (forward references, missing intuition before math/spec, terminology drift), **unearned motivation**, **unexplained findings**, and **void prose** (smooth summary paragraphs that add no new information).
+- **Cold Fact & Math Auditor:** Verifies every equation, proof, `numbers.tex` macro, figure-plotting predicate, axis bound, table value, and BibTeX entry against raw JSONs and source code.
+- **Cold Human Peer & Substance Reader (Causal Read):** Reads **ONLY** the compiled PDF/source with zero lab context, **strictly chunk by chunk left-to-right without looking ahead** (a *causal read* prevents bidirectional attention from masking undefined forward references, abrupt jumps, or terminology drift). Must independently reconstruct from the manuscript alone: (1) the central failure/tension, (2) why the simpler alternative fails, (3) the core mechanism, and (4) which evidence rules out rival explanations — then compare that reconstruction against the Stage 0 lock. Flags as P1 blockers:
+  - **Why-Should-I-Care? failures:** Abstract Sentence 1 opens on *What* instead of *Why*, Section 1 Paragraph 1 opens on *What* before *Why*, or Section 1 lacks an explicit **"What is distinct here"** contrast against prior work.
+  - **Scope & reconstruction failures:** Missing/unsupported reconstruction links, false equivalence, unqualified minority outcomes (must use "can"/"some"), or omitted capacity/budget controls.
+  - **Causal-read & substance failures:** Forward references, missing intuition before math/spec, terminology drift, unexplained surprising findings, or void summary paragraphs that add no new information.
 
 Apply confirmed P0/P1 fixes in one single-author pass, then re-run LaTeX compile, `check_paper_quality_gates.py`, raster QA on touched pages, and a fresh cold re-check confirming every substance P1 is closed before delivery.
 
