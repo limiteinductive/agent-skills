@@ -33,7 +33,9 @@ class TestCausalChunker(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(plan["format"], "markdown")
         self.assertEqual(plan["total_chunks"], 2)
+        self.assertNotIn("chunks", plan)
         self.assertNotIn("Secret spoiler", json.dumps(plan))
+        self.assertNotIn("Method", json.dumps(plan))
 
         rc, c1 = self.run_cli("chunk", str(md), "--index", "1")
         self.assertEqual(rc, 0)
@@ -44,6 +46,18 @@ class TestCausalChunker(unittest.TestCase):
         rc, bad = self.run_cli("chunk", str(md), "--index", "3")
         self.assertEqual(rc, 2)
         self.assertEqual(bad["error"]["code"], "OUT_OF_RANGE")
+
+    def test_oversized_paragraph_splits_to_max_words(self) -> None:
+        md = Path(self.tmp.name) / "long.md"
+        long_para = " ".join(f"word{i}" for i in range(180))
+        md.write_text(f"# Single\n\n{long_para}\n", encoding="utf-8")
+        rc, plan = self.run_cli("plan", str(md), "--max-words", "50")
+        self.assertEqual(rc, 0)
+        self.assertGreaterEqual(plan["total_chunks"], 4)
+        for idx in range(1, plan["total_chunks"] + 1):
+            rc, chunk = self.run_cli("chunk", str(md), "--index", str(idx), "--max-words", "50")
+            self.assertEqual(rc, 0)
+            self.assertLessEqual(chunk["words"], 50)
 
     def test_latex_and_diff_chunking(self) -> None:
         tex = Path(self.tmp.name) / "paper.tex"

@@ -26,13 +26,11 @@ SPEC_FILENAME = os.environ.get("HUMAN_SPEC_FILENAME", "HUMAN_SPEC.md")
 MULTI_TRACK = os.environ.get("HUMAN_SPEC_MULTI_TRACK", "").strip().lower() in {"1", "true", "yes"}
 
 
-def find_spec_path(payload: dict) -> Path | None:
-    """Prefer the active workspace's spec and keep all fallback probes inside it."""
+def resolve_workspace_root(payload: dict) -> Path | None:
     roots = [Path(ws).absolute() for ws in payload.get("workspacePaths") or [] if ws]
     cwd = Path(payload["cwd"]).absolute() if payload.get("cwd") else None
     start = cwd.resolve() if cwd else None
     if not roots:
-        # Standard installation is <repo>/.agents/scripts/spec_diff_hook.py.
         scripts = Path(__file__).resolve().parent
         installed_root = scripts.parent.parent
         if scripts.parent.name == ".agents" and (
@@ -47,12 +45,19 @@ def find_spec_path(payload: dict) -> Path | None:
         for declared, resolved in zip(roots, resolved_roots):
             inside = cwd.is_relative_to(declared) or cwd.is_relative_to(resolved)
             if inside and not start.is_relative_to(resolved):
-                # The working directory reached another tree through a symlink.
                 return None
         matches = [root for root in resolved_roots if start.is_relative_to(root)]
-        root = max(matches, key=lambda path: len(path.parts), default=resolved_roots[0])
-    else:
-        root = resolved_roots[0]
+        return max(matches, key=lambda path: len(path.parts), default=resolved_roots[0])
+    return resolved_roots[0]
+
+
+def find_spec_path(payload: dict) -> Path | None:
+    """Prefer the active workspace's spec and keep all fallback probes inside it."""
+    root = resolve_workspace_root(payload)
+    if root is None:
+        return None
+    cwd = Path(payload["cwd"]).absolute() if payload.get("cwd") else None
+    start = cwd.resolve() if cwd else None
 
     def spec_in(directory: Path) -> Path | None:
         path = (directory / SPEC_FILENAME).resolve()
@@ -111,20 +116,19 @@ def find_spec_paths(payload: dict) -> list[Path]:
     single = find_spec_path(payload)
     if not MULTI_TRACK:
         return [single] if single else []
-    roots = [Path(ws).resolve() for ws in payload.get("workspacePaths") or [] if ws]
-    if not roots:
-        if single:
-            roots = [single.parent]
-        elif payload.get("cwd"):
-            roots = [Path(payload["cwd"]).resolve()]
+    root = resolve_workspace_root(payload)
+    if root is None:
+        return []
     found: list[Path] = []
     seen: set[Path] = set()
     if single:
         seen.add(single)
         found.append(single)
-    for root in roots:
-        if not root.is_dir():
-            continue
+    if root.is_dir():
+        root_spec = (root / SPEC_FILENAME).resolve()
+        if root_spec.is_relative_to(root) and root_spec.is_file() and root_spec not in seen:
+            seen.add(root_spec)
+            found.append(root_spec)
         for child in sorted(root.iterdir()):
             if child.name.startswith(".") or not child.is_dir() or child.is_symlink():
                 continue
@@ -150,38 +154,42 @@ def main() -> None:
 
     messages: list[str] = []
     for spec_path in spec_paths:
-        label = SPEC_FILENAME if len(spec_paths) == 1 else f"{spec_path.parent.name}/{SPEC_FILENAME}"
-        current = spec_path.read_text(encoding="utf-8")
-        snap = snapshot_path(conversation_id, spec_path)
+        try:
+            label = SPEC_FILENAME if len(spec_paths) == 1 else f"{spec_path.parent.name}/{SPEC_FILENAME}"
+            current = spec_path.read_text(encoding="utf-8")
+            snap = snapshot_path(conversation_id, spec_path)
 
-        if not snap.exists():
-            atomic_write(snap, current)
-            if not current.strip():
+            if not snap.exists():
+                atomic_write(snap, current)
+                if not current.strip():
+                    continue
+                messages.append(
+                    f"[{label} — initial snapshot]\n"
+                    "This is the human-authored specification reference (read-only for agents).\n\n"
+                    f"```markdown\n{current.rstrip()}\n```"
+                )
                 continue
-            messages.append(
-                f"[{label} — initial snapshot]\n"
-                "This is the human-authored specification reference (read-only for agents).\n\n"
-                f"```markdown\n{current.rstrip()}\n```"
+
+            previous = snap.read_text(encoding="utf-8")
+            if current == previous:
+                continue
+
+            diff_lines = difflib.unified_diff(
+                previous.splitlines(),
+                current.splitlines(),
+                fromfile=f"{label} (previous)",
+                tofile=f"{label} (current)",
+                n=2,
+                lineterm="",
             )
+            atomic_write(snap, current)
+
+            diff_text = "\n".join(diff_lines)
+            if diff_text:
+                messages.append(f"[{label} updated by human]\n```diff\n{diff_text}\n```")
+        except Exception:
+            # Isolate per-spec errors so already-processed track diffs are never lost.
             continue
-
-        previous = snap.read_text(encoding="utf-8")
-        if current == previous:
-            continue
-
-        diff_lines = difflib.unified_diff(
-            previous.splitlines(),
-            current.splitlines(),
-            fromfile=f"{label} (previous)",
-            tofile=f"{label} (current)",
-            n=2,
-            lineterm="",
-        )
-        atomic_write(snap, current)
-
-        diff_text = "\n".join(diff_lines)
-        if diff_text:
-            messages.append(f"[{label} updated by human]\n```diff\n{diff_text}\n```")
 
     emit(inject("\n\n".join(messages)) if messages else {})
 

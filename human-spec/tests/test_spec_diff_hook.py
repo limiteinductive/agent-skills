@@ -148,6 +148,29 @@ class SpecHookTest(unittest.TestCase):
         self.assertIn("+first saved line", message)
         self.assertEqual(self.invoke(**session), {})
 
+    def test_multi_track_discovers_siblings_and_isolates_read_errors(self):
+        self.env["HUMAN_SPEC_MULTI_TRACK"] = "1"
+        track_a = self.base / "track-a"
+        track_b = self.base / "track-b"
+        self.write_spec(track_a, "alpha v1\n")
+        self.write_spec(track_b, "beta v1\n")
+        payload = dict(conversationId="multi", cwd=str(track_a),
+                       workspacePaths=[str(self.base)])
+        msg = self.message(**payload)
+        self.assertIn("alpha v1", msg)
+        self.assertIn("beta v1", msg)
+
+        # Corrupt track-b with invalid UTF-8 while updating track-a.
+        self.write_spec(track_a, "alpha v2\n")
+        (track_b / FILENAME).write_bytes(b"\xff\xfe\x00\x80")
+        msg2 = self.message(**payload)
+        self.assertIn("+alpha v2", msg2)
+
+        # Recover track-b; its update is now delivered cleanly.
+        self.write_spec(track_b, "beta v2\n")
+        msg3 = self.message(**payload)
+        self.assertIn("+beta v2", msg3)
+
 
 if __name__ == "__main__":
     unittest.main()

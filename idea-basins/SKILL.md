@@ -17,7 +17,7 @@ Maintain **one living basin map** per research decision (`basin.json` as canonic
 
 ## CLI (`<SKILL_DIR>/scripts/basin.py`)
 
-Zero-dependency Python 3 stdlib CLI (JSON on non-TTY `stdout`, exit `0` ok / `2` validation / `3` not-found-or-conflict; run `--help` for full flags):
+Resolve `<SKILL_DIR>` from the loaded `SKILL.md` path. Zero-dependency Python 3 stdlib CLI (JSON on non-TTY `stdout`, exit `0` ok / `2` validation / `3` not-found-or-conflict; run `--help` for full flags):
 
 - `init <basin.json> --title T --objective O [--criterion "C1:Label:Detail"...]` — initialize a new basin map.
 - `add <basin.json> --id B01 --name N --origin human|agent|hybrid --status active|testing|explored|killed|converged --thesis T [--parent ID]... [--relation "TYPE:ID"]... [--evidence E] [--rejection-reason R]`

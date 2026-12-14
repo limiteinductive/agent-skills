@@ -43,7 +43,7 @@ Start from `<SKILL_DIR>/templates/main.tex` (or the target venue template) and w
 - **Anti-slop hygiene:** Zero em-dash spam, zero LLM cliché adverbs (`crucially`, `notably`, `remarkably`, `underscore`, `delve`), zero lab codenames or `snake_case` identifiers in main prose, zero orphan bibliography entries.
 
 ### Stage 4 — Automated Quantitative Quality Gates
-Compile cleanly with logs preserved (`tectonic --keep-logs paper/main.tex` or `pdflatex`; zero warnings, zero undefined refs/citations, zero overfull `\hbox` > 2pt), then run the bundled gate script (visual ink check requires `pillow`, `numpy`, and `pdftoppm`; pass `--skip-visual` only when intentionally opting out):
+Compile cleanly with logs preserved (`tectonic --keep-logs paper/main.tex` or `pdflatex`; zero warnings, zero undefined refs/citations, zero overfull `\hbox` > 2pt), then run the bundled gate script (requires `pdftotext` from poppler; visual ink check also requires `pillow`, `numpy`, and `pdftoppm` — pass `--skip-visual` only when intentionally opting out; exits `0` pass, `1` gate fail, `2+` usage/tool error):
 ```bash
 python3 <SKILL_DIR>/scripts/check_paper_quality_gates.py paper/main.pdf --tex-dir paper [--ban-pattern "<internal-codename-regex>"]
 ```

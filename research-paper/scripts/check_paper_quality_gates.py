@@ -1486,7 +1486,18 @@ def main() -> int:
             parser.error(f"Invalid --ban-pattern {pat!r}: {exc}")
 
     if not args.pdf.is_file():
-        print(f"Error: PDF not found: {args.pdf}", file=sys.stderr)
+        err = {
+            "ok": False,
+            "error": {
+                "code": "PDF_NOT_FOUND",
+                "message": f"PDF not found: {args.pdf}",
+                "hint": "Compile the paper first (e.g. tectonic --keep-logs paper/main.tex).",
+            },
+        }
+        if args.json:
+            print(json.dumps(err))
+        else:
+            print(f"Error: {err['error']['message']}", file=sys.stderr)
         return 2
 
     tex_dir = args.tex_dir
@@ -1495,12 +1506,27 @@ def main() -> int:
         if any(candidate.glob("*.tex")):
             tex_dir = candidate
 
-    result = evaluate_paper(
-        args.pdf,
-        tex_dir=tex_dir,
-        skip_visual=args.skip_visual,
-        custom_ban_patterns=tuple(custom_ban_patterns),
-    )
+    try:
+        result = evaluate_paper(
+            args.pdf,
+            tex_dir=tex_dir,
+            skip_visual=args.skip_visual,
+            custom_ban_patterns=tuple(custom_ban_patterns),
+        )
+    except (RuntimeError, subprocess.CalledProcessError, OSError) as exc:
+        err = {
+            "ok": False,
+            "error": {
+                "code": "TOOL_ERROR",
+                "message": str(exc),
+                "hint": "Ensure poppler (pdftotext/pdftoppm) is installed and the PDF is valid.",
+            },
+        }
+        if args.json:
+            print(json.dumps(err))
+        else:
+            print(f"Tool error: {exc} (ensure poppler/pdftotext is installed and PDF is valid)", file=sys.stderr)
+        return 3
 
     if args.json:
         print(json.dumps(result, indent=2))

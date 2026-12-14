@@ -9,7 +9,7 @@ description: Review a paper, blog post, spec, or diff strictly left-to-right, ch
 
 ## Hard Rule
 
-**Never read the full target file directly** (no `read_file` / `cat` on the target) before finishing the causal pass. Access the document **only** through `<SKILL_DIR>/scripts/causal_chunker.py`, which enforces the causal boundary in code.
+**Never read the full target file directly** (no `read_file` / `cat` on the target) before finishing the causal pass. Access the document **only** through `<SKILL_DIR>/scripts/causal_chunker.py` (resolve `<SKILL_DIR>` from the loaded `SKILL.md` path), requesting chunks strictly in ascending order `1 .. total_chunks` (the script hides future text and headings; sequential index order is caller-enforced).
 
 If this conversation already drafted or knows the document well, delegate the causal read to a **fresh, zero-history read-only reviewer** so prior context cannot leak either.
 

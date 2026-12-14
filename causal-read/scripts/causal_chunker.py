@@ -25,10 +25,20 @@ class Chunk:
         return len(self.text.split())
 
 
+def _split_oversized_text(text: str, max_words: int) -> list[str]:
+    words = text.split()
+    if len(words) <= max_words:
+        return [text]
+    return [" ".join(words[i : i + max_words]) for i in range(0, len(words), max_words)]
+
+
 def _pack_paragraphs(label_prefix: str, text: str, max_words: int) -> list[tuple[str, str]]:
-    paras = [p.strip() for p in re.split(r"\n\s*\n+", text.strip()) if p.strip()]
-    if not paras:
+    raw_paras = [p.strip() for p in re.split(r"\n\s*\n+", text.strip()) if p.strip()]
+    if not raw_paras:
         return []
+    paras: list[str] = []
+    for p in raw_paras:
+        paras.extend(_split_oversized_text(p, max_words))
     out: list[tuple[str, str]] = []
     buf: list[str] = []
     wcount = 0
@@ -134,17 +144,22 @@ def chunk_diff(text: str, max_words: int) -> list[Chunk]:
         body = "\n".join(lines).strip()
         if not body:
             continue
-        chunks.append(Chunk(len(chunks) + 1, label[:60], body))
+        for lbl, part_body in _pack_paragraphs(label[:60], body, max_words):
+            chunks.append(Chunk(len(chunks) + 1, lbl, part_body))
     return chunks
 
 
-def chunk_pdf(path: Path) -> list[Chunk]:
+def chunk_pdf(path: Path, max_words: int) -> list[Chunk]:
     pdftotext = shutil.which("pdftotext")
     if not pdftotext:
         raise RuntimeError("pdftotext is required to causally chunk PDFs (install poppler).")
     raw = subprocess.check_output([pdftotext, str(path), "-"], text=True, stderr=subprocess.PIPE)
     pages = [p.strip() for p in raw.split("\x0c") if p.strip()]
-    return [Chunk(i + 1, f"Page {i + 1}", p) for i, p in enumerate(pages)]
+    chunks: list[Chunk] = []
+    for i, p in enumerate(pages):
+        for lbl, part_body in _pack_paragraphs(f"Page {i + 1}", p, max_words):
+            chunks.append(Chunk(len(chunks) + 1, lbl, part_body))
+    return chunks
 
 
 def load_chunks(path: Path, max_words: int) -> tuple[str, list[Chunk]]:
@@ -152,7 +167,7 @@ def load_chunks(path: Path, max_words: int) -> tuple[str, list[Chunk]]:
         raise FileNotFoundError(f"File not found: {path}")
     suffix = path.suffix.lower()
     if suffix == ".pdf":
-        return "pdf", chunk_pdf(path)
+        return "pdf", chunk_pdf(path, max_words)
     text = path.read_text(encoding="utf-8", errors="replace")
     if suffix in {".diff", ".patch"} or text.startswith("diff --git "):
         return "diff", chunk_diff(text, max_words)
@@ -198,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
             "file": args.file,
             "format": fmt,
             "total_chunks": len(chunks),
-            "chunks": [{"index": c.index, "label": c.label, "words": c.words} for c in chunks],
+            "max_words": args.max_words,
         }
         print(json.dumps(out, ensure_ascii=False))
         return 0
