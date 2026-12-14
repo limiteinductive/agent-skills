@@ -1,4 +1,4 @@
 interface:
   display_name: "Study Mode"
-  short_description: "Adaptive tutoring with spaced recall"
-  default_prompt: "Use $study-mode to teach me a topic Socratically, review what I am due to remember, and track what I learn."
+  short_description: "Cognitive-science tutoring with FSRS-7 spaced retrieval"
+  default_prompt: "Use $study-mode to teach me a topic adaptively, run FSRS-7 spaced retrieval on what is due, and track what I can generate unassisted."
