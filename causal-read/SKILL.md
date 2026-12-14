@@ -5,7 +5,7 @@ description: Review a paper, blog post, spec, or diff strictly left-to-right, ch
 
 # Causal Read
 
-Simulate a real human's first pass through a document by reading **strictly left-to-right, one chunk at a time, with zero lookahead**. When an LLM reads a whole file at once, later definitions and conclusions leak backward and hide forward references, missing motivation, and pacing breaks.
+**Optimize for human readability** by simulating a real human's first pass: read **strictly left-to-right, one chunk at a time, with zero lookahead**. Because an LLM normally ingests a whole file in one attention window, later definitions and conclusions leak backward and hide the exact friction a human reader feels — undefined forward references, missing motivation, mental backtracking, and pacing drop-offs.
 
 ## Hard Rule
 
@@ -24,12 +24,12 @@ If this conversation already drafted or knows the document well, delegate the ca
    ```bash
    python3 <SKILL_DIR>/scripts/causal_chunker.py chunk <path> --index i [--max-words 350]
    ```
-   Before fetching chunk `i + 1`, record any **material** friction you feel *right now*:
-   - **Forward reference / undefined term:** symbol, acronym, codename, or concept used before it is defined.
+   Before fetching chunk `i + 1`, record any **material** human-readability friction you feel *right now*:
+   - **Forward reference / undefined term:** symbol, acronym, codename, or concept used before it is introduced.
    - **Missing *Why* / abrupt jump:** new section, equation, or diff hunk arrives without motivation from what preceded it.
-   - **Unanchored claim or cognitive overload:** dense numbers, tangled prose, or logic leap that forces rereading.
-   - **Engagement:** note where a busy reader would skim or lose the thread (vs. lean forward).
+   - **Cognitive load / re-reading:** tangled sentences, dense number walls, or logic leaps that force a human to re-read or backtrack.
+   - **Engagement & clarity:** note where a busy human reader would lean forward vs. glaze over, skim, or lose the thread.
 3. **Synthesize only after the final chunk:**
-   - **Plain-English verdict:** Does the piece carry a cold reader cleanly from start to finish, or where does the thread break?
-   - **Causal friction log:** List only chunks with real friction (chunk index/label, exact confusion at that moment, and whether a later chunk resolved it too late).
-   - **Top 3–5 concrete ordering/clarity fixes:** Highest-leverage edits (move definition earlier, add a 1-sentence bridge, cut a tangent, split a dense paragraph).
+   - **Plain-English readability verdict:** Does the piece carry a cold human reader effortlessly from start to finish, or where does comprehension or attention break?
+   - **Causal friction log:** List only chunks with real friction (chunk index/label, exact confusion or drag at that moment, and whether a later chunk resolved it too late).
+   - **Top 3–5 concrete readability fixes:** Highest-leverage edits to make the human read smoother (move a definition earlier, add a 1-sentence bridge, replace jargon with plain English, cut a tangent, split a dense paragraph).
