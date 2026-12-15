@@ -2,7 +2,7 @@
 name: human-spec
 description: >-
   Keep the human in intellectual ownership of an agentic project through a
-  human-authored HUMAN_SPEC.md, a mandatory verbatim HUMAN_LOG.md, and
+  human-authored HUMAN_SPEC.md, a curated HUMAN_LOG.md of key quotes, and
   focused dialogue (under 250 words, one question at a time, newest topic first).
   Use when starting or continuing a human-spec discussion or decision log.
 ---
@@ -18,11 +18,12 @@ description: >-
 
 ## Required human log
 
-The main agent maintains `HUMAN_LOG.md` beside the active track’s `HUMAN_SPEC.md`. Create the log on first use without asking. The log preserves what the human said. Only the spec establishes decisions.
+The main agent must maintain `HUMAN_LOG.md` beside the active track’s `HUMAN_SPEC.md`. Create it when the first important contribution appears. Only the spec establishes decisions.
 
-- **Every turn**, append each new human contribution to this track before responding, including questions, doubts, corrections, and short reactions. On first use or resume, catch up on any missing contributions from the available conversation in order. Check again before finishing for messages received during work.
-- **Quote verbatim.** Preserve spelling and line breaks. Include the human’s comments on quoted replies. Exclude quoted assistant text, system metadata, and pasted third-party material. Keep any context label outside the quote and identify agent suggestions as such. Never reconstruct quotes from summaries.
-- **Append once.** Date entries and use message IDs when available to avoid duplicates on retries or handoffs. Otherwise check the recent log against the conversation in sequence. Preserve prior entries, even when the human changes their mind. Subagents leave logging to the main agent.
+- **Select for importance.** Use judgment. Keep contributions that help someone understand the project’s direction, reasoning, constraints, original ideas, or unresolved questions. A short correction can matter. Skip routine requests, acknowledgments, and repetition. If nothing important changed, leave the log alone.
+- **Keep the human’s exact words.** Every selected contribution must include a verbatim quote or faithful verbatim excerpt. Preserve spelling, qualifications, and meaning. Never substitute a summary or reconstruct a quote from memory. Attribute only the human’s own words to them.
+- **Organize freely.** Group, reorder, and add context as useful. Keep agent commentary visibly separate from quotes, especially when the human responds to an agent’s suggestion. Retain the original quotes when reorganizing or documenting a change of mind.
+- Before finishing, capture any important contributions still missing from the available conversation, including after a handoff. Avoid duplicates. Subagents leave logging to the main agent.
 - Respect explicit read-only or off-the-record requests. Omit secrets. If logging fails, tell the human what was missed. Keep logs local unless the human asks to share them.
 
 ## Main-Thread Interaction Rules
