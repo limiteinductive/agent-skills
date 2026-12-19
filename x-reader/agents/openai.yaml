@@ -1,0 +1,4 @@
+interface:
+  display_name: "X Reader"
+  short_description: "Test whether a reader would open an X thread and keep reading"
+  default_prompt: "Use $x-reader to test this opening against other posts and see where a reader loses interest."

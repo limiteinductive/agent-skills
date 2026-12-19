@@ -1,0 +1,4 @@
+interface:
+  display_name: "Xify"
+  short_description: "Turn a research finding into one distinctive X post"
+  default_prompt: "Use $xify to turn this into an X post for ML researchers, keeping my voice and checking the underlying claim."

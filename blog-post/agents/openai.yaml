@@ -1,0 +1,4 @@
+interface:
+  display_name: "Blog Post"
+  short_description: "Write a research note in the author’s own voice"
+  default_prompt: "Use $blog-post to shape these notes into a technical post while preserving my voice and checking the evidence."

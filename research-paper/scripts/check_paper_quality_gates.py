@@ -3,7 +3,8 @@
 
 Empirically calibrated against a 10-paper NeurIPS 2026 / late-2026 ML & systems
 reference corpus. Evaluates a compiled PDF (and optional companion LaTeX directory)
-on 6 MUST-PASS anti-Goodhart gates and 3 ADVISORY rhythm/layout diagnostics.
+on 5 required checks and 4 advisories. Caption length is advisory by default.
+Use --strict to treat all advisory warnings as failures.
 
 Usage:
     nice -n 15 env OMP_NUM_THREADS=2 python3 scripts/check_paper_quality_gates.py paper/main.pdf
@@ -361,14 +362,14 @@ THRESHOLDS: dict[str, float] = {
     "dense_num_per_100w_max": 1.25,  # Ref med 0.56, P10-P90 0.26-1.08 (9/10 <= 1.25)
     "max_para_dense_max": 8.0,  # Ref med 4.5,  P10-P90 2.9-7.3   (9/10 <= 8)
     "visual_echo_per_100w_max": 0.50,  # Ref med 0.20, P10-P90 0.02-0.28 (9/10 <= 0.50)
-    "cap_median_words_max": 45.0,  # Ref med 28.0, P10-P90 22.6-54.3 (8/10 <= 45w; 1-2 line target <=32w)
-    "cap_max_words_max": 95.0,  # Ref med 87.5, P10-P90 41.0-99.4 (blocks >95w mini-essay captions)
     "strict_slop_per_1kw_max": 0.50,  # Ref med 0.23, P10-P90 0.00-0.81
     "box_ink_mean_min": 14.0,  # Ref med 20.1%, P10-P90 15.5-24.0% (at 72 DPI)
     "box_ink_mean_max": 25.0,
     "box_ink_max_max": 29.0,  # Ref med 24.8%, P10-P90 19.5-28.6% (at 72 DPI)
     "white_rows_mean_min": 20.0,  # Ref med 25.9%, P10-P90 22.0-31.8% (at 72 DPI)
     # Advisory thresholds
+    "cap_median_words_max": 45.0,  # Ref med 28.0, P10-P90 22.6-54.3
+    "cap_max_words_max": 95.0,  # Ref med 87.5, P10-P90 41.0-99.4
     "clean_num_per_100w_max": 4.00,  # Ref med 2.34, P10-P90 1.46-3.49
     "high_prec_per_100w_max": 0.20,  # Ref med 0.00, P10-P90 0.00-0.11 (10/10 <= 0.15)
     "semicolons_per_1kw_max": 4.20,  # Ref med 2.20, P10-P90 0.37-3.49 (10/10 <= 4.18)
@@ -965,26 +966,14 @@ def evaluate_paper(
                 )
             )
 
-    # Captions & caption offenders
+    # Flag unusually long captions for review without inferring clarity from length.
     cap_lens: list[int] = []
     for idx, (pno, ctxt) in enumerate(captions, 1):
         cw = count_words(ctxt)
         cap_lens.append(cw)
-        c_dense = DENSE_NUM_RE.findall(clean_prose_for_numbers(ctxt))
-        c_semi = ctxt.count(";")
-        reasons = []
-        severity = 0.0
         if cw > THRESHOLDS["cap_max_words_max"]:
-            reasons.append(
-                f"caption exceeds max ({cw}w > {int(THRESHOLDS['cap_max_words_max'])}w)"
-            )
-            severity += (cw - THRESHOLDS["cap_max_words_max"]) * 0.45 + 6.0
-        elif cw > THRESHOLDS["cap_median_words_max"]:
-            reasons.append(
-                f"caption above 1-2 line target ({cw}w > {int(THRESHOLDS['cap_median_words_max'])}w)"
-            )
-            severity += (cw - THRESHOLDS["cap_median_words_max"]) * 0.25
-        if reasons:
+            c_dense = DENSE_NUM_RE.findall(clean_prose_for_numbers(ctxt))
+            severity = (cw - THRESHOLDS["cap_max_words_max"]) * 0.45 + 6.0
             offenders.append(
                 PassageOffense(
                     kind="caption",
@@ -995,9 +984,11 @@ def evaluate_paper(
                     clean_nums=len(c_dense),
                     high_prec_nums=0,
                     echoed_nums=0,
-                    semicolons=c_semi,
+                    semicolons=ctxt.count(";"),
                     severity=round(severity, 2),
-                    reasons=reasons,
+                    reasons=[
+                        f"review caption length ({cw}w > {int(THRESHOLDS['cap_max_words_max'])}w)"
+                    ],
                     preview=ctxt[:135] + ("..." if len(ctxt) > 135 else ""),
                     sample_tokens=c_dense[:8],
                     tex_loc=match_tex_location(ctxt, tex_index, want_caption=True),
@@ -1198,7 +1189,7 @@ def build_gate_results(
         )
     )
 
-    # G4: Caption Economy
+    # G4: retain the existing ID and metrics for older reports.
     g4_ok = (
         m["cap_median_words"] <= THRESHOLDS["cap_median_words_max"]
         and m["cap_max_words"] <= THRESHOLDS["cap_max_words_max"]
@@ -1206,8 +1197,8 @@ def build_gate_results(
     gates.append(
         GateResult(
             gate_id="G4",
-            tier="MUST_PASS",
-            name="Figure & Table Caption Economy",
+            tier="ADVISORY",
+            name="Figure & Table Caption Length",
             passed=g4_ok,
             value_str=f"med {m['cap_median_words']:.0f}w, max {int(m['cap_max_words'])}w",
             threshold_str=(
@@ -1215,7 +1206,10 @@ def build_gate_results(
                 f"max <= {int(THRESHOLDS['cap_max_words_max'])}w"
             ),
             ref_band_str="Med 28w (P10-P90: 23-54w)",
-            detail=f"Keeps captions to 1-2 crisp lines; caption share = {m['cap_share_pct']:.1f}% of prose words.",
+            detail=(
+                "Review captions with the body hidden. Cut repetition, keep the comparison, "
+                "scope and uncertainty needed to interpret each exhibit."
+            ),
         )
     )
 
@@ -1404,7 +1398,7 @@ def print_report(result: dict[str, Any], top_n: int) -> None:
 
     offenders = result["offenders"][:top_n]
     if offenders:
-        print(f"\n=== Top {len(offenders)} Offending Passages (Ranked by Severity) ===")
+        print(f"\n=== Top {len(offenders)} Passages to Review (Ranked by Severity) ===")
         for rank, off in enumerate(offenders, 1):
             loc = f", {off['tex_loc']}" if off["tex_loc"] else ""
             print(
@@ -1481,7 +1475,7 @@ def main() -> int:
         "--top-offenders",
         type=int,
         default=10,
-        help="Number of worst offending paragraphs/captions to report (default: 10)",
+        help="Number of flagged paragraphs/captions to report (default: 10)",
     )
     parser.add_argument(
         "--strict",

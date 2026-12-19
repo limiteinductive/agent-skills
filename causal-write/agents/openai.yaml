@@ -1,0 +1,4 @@
+interface:
+  display_name: "Causal Write"
+  short_description: "Write one sentence, reread, then reveal the next"
+  default_prompt: "Use $causal-write to write from this source one sentence at a time, rereading after each sentence and continuing automatically."

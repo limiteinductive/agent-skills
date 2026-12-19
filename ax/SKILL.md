@@ -1,13 +1,13 @@
 ---
 name: ax
-description: Audit or design LLM-facing interfaces — CLIs, tools/MCP schemas, AGENTS.md/skills, and LLM-to-LLM context/data views — using modern context engineering and Bitter Lesson principles (high signal, low constraint, code-enforced invariants). Use when agents misuse a tool/CLI, get confused by docs/context, or when designing an interface for other LLMs.
+description: Audit or design LLM-facing interfaces — CLIs, tools/MCP schemas, AGENTS.md/skills, and LLM-to-LLM context/data views — using modern context engineering and Bitter Lesson principles (high signal, low constraint, code-enforced invariants). Use when agents misuse a tool/CLI, get confused by docs/context, or when designing an interface for other LLMs. For runtime agent loops, state integrity, budgets, and de-scaffolding, use agent-harness.
 ---
 
 # AX — Agent Experience & Context-Interface Design/Audit
 
-Audit or design interfaces that LLMs consume — **CLIs & tool/MCP schemas**, **agent docs & skills**, **LLM-to-LLM context/data views**, and **harness/prompt layers** — so they are high-signal, machine-ergonomic, and free of over-constraining boilerplate.
+Audit or design interfaces that LLMs consume — **CLIs & tool/MCP schemas**, **agent docs & skills**, **LLM-to-LLM context/data views**, and **static prompt layers** — so they are high-signal, machine-ergonomic, and free of over-constraining boilerplate.
 
-Guiding principle (*Freehand* / *Bitter Lesson* + Anthropic & OpenAI context/harness engineering): **give models clean ground truth, sharp tools, and hard code invariants — not walls of prose rules.** Scaffolds that act as crutches for weak models become cages for frontier ones.
+Guiding principle (*Freehand* / *Bitter Lesson* + Anthropic & OpenAI context/interface engineering): **give models clean ground truth, sharp tools, and hard code invariants — not walls of prose rules.** Scaffolds that act as crutches for weak models become cages for frontier ones.
 
 ## Start From the Consumer's Task
 
@@ -28,7 +28,7 @@ Apply only the principles relevant to the surface in scope:
    - *Aim for:* Cut redundant prose first, **but preserve what cannot be derived from code**: decision rationale, rare failure traps, external/safety boundaries, and invariants. Never strip honest motivation/intent when cutting hype or bloat (replace overclaims with accurately scoped rationale rather than a bloodless shell), and never delete a prose guardrail before the code check that replaces it exists.
 3. **Machine-ergonomic CLI, tool & schema contracts.**
    - *Avoid:* Interactive `[y/N]` prompts that hang; ANSI colors/spinners in `stdout`; missing `--json` / non-TTY structured output; unbounded output dumps; 40+ preloaded endpoint-mirror tools eating context every turn; opaque UUID-only parameters, free-string enums, ambiguous units/defaults, or mutually incompatible optional flags; unguarded mutations that duplicate side effects on retry/timeout.
-   - *Aim for:* Minimal, workflow-grouped tools (defer/search rarely used tools); schemas that make invalid combinations hard to express (enums, unambiguous names like `user_id`, explicit defaults/units/paths, human-readable identifiers alongside IDs); non-TTY structured output, chrome to `stderr`, bounded output with file/cursor pointers, batch inputs; clear read-only vs. mutating/destructive boundaries (`readOnlyHint`/`destructiveHint`/`idempotentHint` or explicit naming), authorization distinct from confirmation (`--dry-run`/`--yes`), and retry/idempotency safety (idempotency keys, stale-target checks, recovery from uncertain outcomes).
+   - *Aim for:* Minimal, workflow-grouped tools (defer/search rarely used tools); prefer general composable tools (shell / read-only SQL / editor) for sandboxed exploration when underlying schemas are clean, and reserve narrow typed tools for authority, mutation, or UI/state-machine boundaries; schemas that make invalid combinations hard to express (enums, unambiguous names like `user_id`, explicit defaults/units/paths, human-readable identifiers alongside IDs, and schema-level `input_examples` only for non-obvious serialization syntax — never behavioral trajectory scripts in system prompts); non-TTY structured output, chrome to `stderr`, bounded output with file/cursor pointers, batch inputs; clear read-only vs. mutating/destructive boundaries (`readOnlyHint`/`destructiveHint`/`idempotentHint` or explicit naming), authorization distinct from confirmation (`--dry-run`/`--yes`), and retry/idempotency safety (idempotency keys, stale-target checks, recovery from uncertain outcomes).
 4. **Actionable errors & explicit state.**
    - *Avoid:* Cryptic errors, silent drops/stale state, or missing health/freshness signals (causing blind retry loops or acting on stale data).
    - *Aim for:* Distinct exit codes, structured error payloads with next-step recovery hints, and explicit freshness/staleness markers on async or cached state.
@@ -37,10 +37,10 @@ Apply only the principles relevant to the surface in scope:
    - *Aim for:* Deduplicate repetitive noise, cap low-signal chatter, lock in high-signal anchors (goal, start/end, latest edits, verification outputs) with pointers to full payloads; use neutral normalization; mark untrusted content explicitly; separate self-reports from verified tool evidence; require verifiable citations and check calibration against representative labeled cases.
 6. **Code guardrails over prose rules.**
    - *Avoid:* Writing *"never do X"* in a prompt when X succeeds silently (unverified claims, schema drift, stale artifacts, hidden-field leaks).
-   - *Aim for:* Enforce invariants deterministically at boundaries (schema validation, linters, CI/hook checks, citation/freshness verifiers, single choke-point types). Guard against Goodharting form gates: when automated checks measure only surface properties (length, density, lint, formatting), pair them with an operational substance check (e.g., blind reconstruction or downstream task verification) so models cannot pass every gate by stripping substance.
+   - *Aim for:* Enforce invariants deterministically at boundaries (schema validation, linters, CI/hook checks, citation/freshness verifiers, single choke-point types). At runtime execution boundaries, deterministic code may block/veto only on soundly decided formal properties or explicit fail-closed safety/authority policy — never use lossy heuristics (OCR/pixel/identifier regex) to silently veto semantic model verdicts (see `agent-harness`). Guard against Goodharting form gates: when automated checks measure only surface properties (length, density, lint, formatting), pair them with an operational substance check (e.g., blind reconstruction or downstream task verification) so models cannot pass every gate by stripping substance.
 7. **Ground-truth parity.**
    - *Avoid:* Docs, schemas, or examples drifting from CI, current flags, or actual runtime behavior; silent deprecations.
-   - *Aim for:* Single source of truth; surface deprecated commands/flags with their replacement in `--help` and schemas.
+   - *Aim for:* Single source of truth and automated CI doc-gardening / schema-parity linters; surface deprecated commands/flags with their replacement in `--help` and schemas.
 
 ## Validation (When Warranted)
 
