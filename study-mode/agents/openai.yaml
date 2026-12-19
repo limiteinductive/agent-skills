@@ -1,4 +1,4 @@
 interface:
   display_name: "Study Mode"
-  short_description: "Cognitive-science tutoring with FSRS-7 spaced retrieval"
-  default_prompt: "Use $study-mode to teach me a topic adaptively, run FSRS-7 spaced retrieval on what is due, and track what I can generate unassisted."
+  short_description: "Adaptive Socratic sprints and FSRS-7 spaced mastery"
+  default_prompt: "Use $study-mode to teach or quiz me adaptively (ephemeral one-shot Socratic sprint by default for new topics, or long-term FSRS-7 spaced mastery over my active learning goals)."

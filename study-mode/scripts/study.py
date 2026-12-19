@@ -40,6 +40,9 @@ GRADES = {"again": 1, "hard": 2, "good": 3, "easy": 4}
 GRADE_NAMES = {v: k for k, v in GRADES.items()}
 DEPTHS = ("recognition", "recall", "explanation", "application", "transfer")
 HIGH_DEPTHS = {"application", "transfer"}
+TOPIC_STATES = ("focus", "active", "paused", "archived")
+TOPIC_STATE_ORDER = {s: i for i, s in enumerate(TOPIC_STATES)}
+BANDS = ("untested", "fragile", "working", "solid", "mastered")
 
 
 class CliError(Exception):
@@ -119,6 +122,14 @@ def make_slug(topic: str, title: str) -> str:
 
 def tokenize(text: str) -> set[str]:
     return {t for t in re.split(r"[^\w+#]+", normalize_text(text)) if len(t) >= 2}
+
+
+def topic_tokens(text: str) -> set[str]:
+    return {t for t in re.split(r"[^\w+#]+", normalize_text(text)) if t}
+
+
+def clean_display_topic(text: str) -> str:
+    return re.sub(r"\s+", " ", text.strip())
 
 
 def jaccard(a: set[str], b: set[str]) -> float:
@@ -300,6 +311,8 @@ class ConceptState:
     due_at: datetime | None = None
     last_effective_grade: int | None = None
     qualifying_high_depth_times: list[datetime] = field(default_factory=list)
+    post_lapse_unassisted_passes: int = 0
+    post_lapse_high_depth_passes: int = 0
     history: list[dict[str, Any]] = field(default_factory=list)
 
     @property
@@ -313,11 +326,28 @@ class ConceptState:
         if (
             spaced_transfer
             and (self.stability_days or 0.0) >= 7.0
-            and self.last_effective_grade != 1
+            and (self.last_effective_grade or 0) >= 3
+            and self.post_lapse_high_depth_passes >= 1
             and not self.active_misconceptions
         ):
             return "mastered"
         return "practiced"
+
+    @property
+    def band(self) -> str:
+        if self.review_count == 0:
+            return "untested"
+        if self.stage == "mastered":
+            return "mastered"
+        if self.last_effective_grade == 1 or self.active_misconceptions:
+            return "fragile"
+        if (
+            (self.last_effective_grade or 0) >= 3
+            and self.post_lapse_unassisted_passes >= 2
+            and self.post_lapse_high_depth_passes >= 1
+        ):
+            return "solid"
+        return "working"
 
     def live_retrievability(self, now: datetime) -> float | None:
         if self.stability_days is None or self.stability_fast_days is None or self.difficulty is None or self.last_review_at is None:
@@ -325,16 +355,21 @@ class ConceptState:
         elapsed = max(0.0, (now - self.last_review_at).total_seconds() / 86400.0)
         return round(fsrs7_retrievability(elapsed, self.stability_days, self.stability_fast_days, self.difficulty), 4)
 
-    def to_summary(self, now: datetime) -> dict[str, Any]:
+    def to_summary(self, now: datetime, topic_state: str = "active") -> dict[str, Any]:
         return {
             "id": self.cid,
             "slug": self.slug,
             "topic": self.topic,
+            "topic_state": topic_state,
             "title": self.title,
             "stage": self.stage,
+            "band": self.band,
             "archived": self.archived,
             "review_count": self.review_count,
             "lapse_count": self.lapse_count,
+            "last_effective_grade": GRADE_NAMES[self.last_effective_grade] if self.last_effective_grade else None,
+            "post_lapse_unassisted_passes": self.post_lapse_unassisted_passes,
+            "post_lapse_high_depth_passes": self.post_lapse_high_depth_passes,
             "stability_days": round(self.stability_days, 4) if self.stability_days is not None else None,
             "stability_fast_days": round(self.stability_fast_days, 4) if self.stability_fast_days is not None else None,
             "difficulty": round(self.difficulty, 4) if self.difficulty is not None else None,
@@ -346,13 +381,32 @@ class ConceptState:
 
 
 @dataclass
+class TopicState:
+    key: str
+    name: str
+    state: str = "active"
+    goal: str = ""
+    updated_at: datetime | None = None
+    explicit: bool = False
+
+
+@dataclass
 class StoreState:
     concepts: dict[str, ConceptState] = field(default_factory=dict)
+    topics: dict[str, TopicState] = field(default_factory=dict)
     preferences: list[dict[str, str]] = field(default_factory=list)
     desired_retention: float = DEFAULT_RETENTION
     events_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
     retracted_eids: set[str] = field(default_factory=set)
     warnings: list[str] = field(default_factory=list)
+
+    def topic_state(self, topic: str) -> str:
+        t = self.topics.get(normalize_text(topic))
+        return t.state if t is not None else "active"
+
+    def topic_goal(self, topic: str) -> str:
+        t = self.topics.get(normalize_text(topic))
+        return t.goal if t is not None else ""
 
 
 def load_raw_events(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
@@ -424,6 +478,39 @@ def fold_events(events: list[dict[str, Any]], warnings: list[str] | None = None)
                 p for p in state.preferences
                 if not (normalize_text(p["value"]) == val and (not topic or normalize_text(p["topic"]) == topic))
             ]
+        elif op == "topic.set":
+            raw_changes = ev.get("changes")
+            if not isinstance(raw_changes, list) and ev.get("topic"):
+                raw_changes = [ev]
+            changes_list = [ch for ch in (raw_changes or []) if isinstance(ch, dict)]
+            if ev.get("exclusive_focus"):
+                newly_focused = {
+                    normalize_text(str(ch.get("topic") or ""))
+                    for ch in changes_list
+                    if ch.get("state") == "focus" and normalize_text(str(ch.get("topic") or ""))
+                }
+                for existing_t in state.topics.values():
+                    if existing_t.state == "focus" and existing_t.key not in newly_focused:
+                        existing_t.state = "active"
+                        existing_t.updated_at = ts
+            for ch in changes_list:
+                raw_name = clean_display_topic(str(ch.get("topic") or ""))
+                t_key = normalize_text(raw_name)
+                if not t_key:
+                    continue
+                t_obj = state.topics.get(t_key)
+                if t_obj is None:
+                    t_obj = TopicState(key=t_key, name=raw_name, explicit=True, updated_at=ts)
+                    state.topics[t_key] = t_obj
+                else:
+                    t_obj.name = raw_name
+                    t_obj.explicit = True
+                    t_obj.updated_at = ts
+                new_state = ch.get("state")
+                if new_state in TOPIC_STATES:
+                    t_obj.state = new_state
+                if "goal" in ch and ch["goal"] is not None:
+                    t_obj.goal = str(ch["goal"]).strip()
         elif op == "concept.learn":
             cid = ev["cid"]
             c = state.concepts.get(cid)
@@ -458,6 +545,14 @@ def fold_events(events: list[dict[str, Any]], warnings: list[str] | None = None)
                 if a and normalize_text(a) not in {normalize_text(x) for x in c.aliases}:
                     c.aliases.append(a)
             _apply_misconceptions(c, ev.get("misconceptions") or [], ev.get("resolve_misconceptions") or [])
+            if act := ev.get("activate_topic"):
+                act_name = act if isinstance(act, str) else c.topic
+                act_key = normalize_text(act_name)
+                if act_key:
+                    t_obj = state.topics.get(act_key)
+                    if t_obj is not None and t_obj.state in {"paused", "archived"}:
+                        t_obj.state = "active"
+                        t_obj.updated_at = ts
             c.history.append({"eid": eid, "op": op, "ts": fmt_ts(ts), "summary": ev.get("summary") or ""})
         elif op == "concept.review":
             cid = ev["cid"]
@@ -478,12 +573,18 @@ def fold_events(events: list[dict[str, Any]], warnings: list[str] | None = None)
             c.review_count += 1
             if eff_g == 1:
                 c.lapse_count += 1
+                c.post_lapse_unassisted_passes = 0
+                c.post_lapse_high_depth_passes = 0
+                c.qualifying_high_depth_times.clear()
             c.last_review_at = ts
             c.due_at = due_at
             c.last_effective_grade = eff_g
             c.updated_at = ts
-            if hints == 0 and not told and eff_g >= 3 and depth in HIGH_DEPTHS:
-                c.qualifying_high_depth_times.append(ts)
+            if hints == 0 and not told and eff_g >= 3:
+                c.post_lapse_unassisted_passes += 1
+                if depth in HIGH_DEPTHS:
+                    c.post_lapse_high_depth_passes += 1
+                    c.qualifying_high_depth_times.append(ts)
             if ev.get("evidence") is not None:
                 c.evidence = ev["evidence"].strip()
             if ev.get("next_step") is not None:
@@ -560,11 +661,36 @@ def _write_all(fd: int, data: bytes) -> None:
         written += os.write(fd, view[written:])
 
 
+def _topic_set_keys(ev: dict[str, Any]) -> set[str]:
+    if ev.get("op") == "concept.learn" and ev.get("activate_topic"):
+        act = ev["activate_topic"]
+        raw = act if isinstance(act, str) else str(ev.get("topic") or "")
+        k = normalize_text(raw)
+        return {k} if k else set()
+    changes = ev.get("changes")
+    if isinstance(changes, list):
+        return {normalize_text(str(ch.get("topic") or "")) for ch in changes if isinstance(ch, dict) and normalize_text(str(ch.get("topic") or ""))}
+    if ev.get("topic"):
+        k = normalize_text(str(ev["topic"]))
+        return {k} if k else set()
+    return set()
+
+
 def _same_dedup_scope(prev: dict[str, Any], ev: dict[str, Any]) -> bool:
     if "cid" in ev:
+        if ev.get("op") == "concept.learn" and ev.get("activate_topic") and prev.get("op") == "topic.set":
+            return bool(prev.get("exclusive_focus") or (_topic_set_keys(prev) & _topic_set_keys(ev)))
         return prev.get("cid") == ev["cid"]
     if str(ev.get("op", "")).startswith("pref."):
         return str(prev.get("op", "")).startswith("pref.")
+    if ev.get("op") == "topic.set":
+        if prev.get("op") == "concept.learn" and prev.get("activate_topic"):
+            return bool(ev.get("exclusive_focus") or (_topic_set_keys(prev) & _topic_set_keys(ev)))
+        if prev.get("op") != "topic.set":
+            return False
+        if ev.get("exclusive_focus") or prev.get("exclusive_focus"):
+            return True
+        return bool(_topic_set_keys(prev) & _topic_set_keys(ev))
     return prev.get("op") == ev.get("op")
 
 
@@ -618,19 +744,44 @@ def append_event(
 
 # --- Concept Resolution ---
 
-def candidate_brief(c: ConceptState) -> dict[str, Any]:
-    return {"id": c.cid, "slug": c.slug, "topic": c.topic, "title": c.title, "archived": c.archived}
+def candidate_brief(c: ConceptState, topic_state: str | None = None) -> dict[str, Any]:
+    out: dict[str, Any] = {"id": c.cid, "slug": c.slug, "topic": c.topic, "title": c.title, "archived": c.archived}
+    if topic_state is not None:
+        out["topic_state"] = topic_state
+    return out
 
 
-def resolve_concept(state: StoreState, ref: str, topic: str | None = None, include_archived: bool = False) -> ConceptState:
+def filter_concepts_by_topic(pool: list[ConceptState], topic_query: str) -> list[ConceptState]:
+    t_norm = normalize_text(topic_query)
+    if not t_norm:
+        return pool
+    exact = [c for c in pool if normalize_text(c.topic) == t_norm]
+    if exact:
+        return exact
+    q_toks = topic_tokens(topic_query)
+    if not q_toks:
+        return []
+    return [c for c in pool if q_toks <= topic_tokens(c.topic)]
+
+
+def resolve_concept(
+    state: StoreState,
+    ref: str,
+    topic: str | None = None,
+    include_archived: bool = False,
+    include_archived_topics: bool = False,
+) -> ConceptState:
     needle = normalize_text(ref)
     if not needle:
         raise CliError("INVALID_ARG", "Concept reference cannot be empty.", 2)
 
-    pool = [c for c in state.concepts.values() if include_archived or not c.archived]
+    pool = [
+        c for c in state.concepts.values()
+        if (include_archived or not c.archived)
+        and (include_archived or include_archived_topics or state.topic_state(c.topic) != "archived")
+    ]
     if topic:
-        t_norm = normalize_text(topic)
-        pool = [c for c in pool if t_norm in normalize_text(c.topic)]
+        pool = filter_concepts_by_topic(pool, topic)
 
     for matcher in (
         lambda c: normalize_text(c.cid) == needle,
@@ -702,10 +853,16 @@ def import_from_sqlite(sqlite_path: Path, store_path: Path, dry_run: bool = Fals
     except sqlite3.Error as exc:
         raise CliError("IMPORT_ERROR", f"Failed to read SQLite database: {exc}", 3) from exc
 
+    def _parse_legacy_ts(raw_ts: Any, label: str) -> datetime:
+        try:
+            return parse_ts(raw_ts)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise CliError("IMPORT_ERROR", f"Malformed created_at for legacy {label}: {exc}", 3) from exc
+
     staged: list[tuple[datetime, int, int, dict[str, Any]]] = []
     seq = 0
     for p in prefs:
-        ts = parse_ts(p["created_at"])
+        ts = _parse_legacy_ts(p["created_at"], f"preference {p['id']}")
         staged.append((ts, 0, seq, {
             "eid": f"imp_pref_{p['id']}",
             "ts": fmt_ts(ts),
@@ -728,7 +885,7 @@ def import_from_sqlite(sqlite_path: Path, store_path: Path, dry_run: bool = Fals
         used_pairs = set(existing_pairs)
         for c in concepts:
             known_cids.add(c["id"])
-            ts = parse_ts(c["created_at"])
+            ts = _parse_legacy_ts(c["created_at"], f"concept {c['id']}")
             is_dummy_pref = normalize_text(c["name"]) == "study preference"
             is_archived = bool(c["suspended"]) or is_dummy_pref
             topic = (c["topic"] or "").strip() or "general"
@@ -769,8 +926,13 @@ def import_from_sqlite(sqlite_path: Path, store_path: Path, dry_run: bool = Fals
         for ev in events:
             if not ev["concept_id"] or ev["concept_id"] not in known_cids:
                 continue
-            ts = parse_ts(ev["created_at"])
-            payload = json.loads(ev["payload_json"] or "{}")
+            ts = _parse_legacy_ts(ev["created_at"], f"event {ev['id']}")
+            try:
+                payload = json.loads(ev["payload_json"] or "{}")
+                if not isinstance(payload, dict):
+                    payload = {}
+            except (json.JSONDecodeError, TypeError) as exc:
+                raise CliError("IMPORT_ERROR", f"Malformed payload_json for legacy event {ev['id']}: {exc}", 3) from exc
             etype = (ev["event_type"] or "").lower()
             if etype == "review":
                 recall = str(payload.get("recall_result") or payload.get("recallResult") or "").lower()
@@ -783,7 +945,10 @@ def import_from_sqlite(sqlite_path: Path, store_path: Path, dry_run: bool = Fals
                 depth = str(payload.get("retrieval_depth") or payload.get("retrievalDepth") or "recall").lower()
                 if depth not in DEPTHS:
                     depth = "recall"
-                hints = int(payload.get("hints_used", payload.get("hintsUsed", 0)) or 0)
+                try:
+                    hints = max(0, int(payload.get("hints_used", payload.get("hintsUsed", 0)) or 0))
+                except (TypeError, ValueError) as exc:
+                    raise CliError("IMPORT_ERROR", f"Invalid hints_used for legacy event {ev['id']}: {exc}", 3) from exc
                 local_staged.append((ts, 2, local_seq, {
                     "eid": f"imp_ev_{ev['id']}",
                     "ts": fmt_ts(ts),
@@ -875,10 +1040,93 @@ def import_from_sqlite(sqlite_path: Path, store_path: Path, dry_run: bool = Fals
 def maybe_auto_import(store_path: Path) -> dict[str, Any] | None:
     if store_path.exists():
         return None
+    try:
+        if store_path.resolve() != default_store_path().resolve():
+            return None
+    except OSError:
+        return None
     legacy_db = store_path.parent / "study.db"
     if legacy_db.exists():
         return import_from_sqlite(legacy_db, store_path, dry_run=False)
     return None
+
+
+def collect_topic_summaries(
+    state: StoreState,
+    now: datetime,
+    *,
+    include_archived: bool = False,
+) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
+    by_key: dict[str, list[ConceptState]] = {}
+    for c in state.concepts.values():
+        if c.archived:
+            continue
+        by_key.setdefault(normalize_text(c.topic), []).append(c)
+
+    all_keys = set(by_key.keys()) | {k for k, t in state.topics.items() if t.explicit}
+    due_counts = {s: 0 for s in TOPIC_STATES}
+    archived_topics_count = 0
+    rows: list[tuple[int, float, str, dict[str, Any]]] = []
+
+    for key in all_keys:
+        concepts = by_key.get(key, [])
+        t_obj = state.topics.get(key)
+        t_state = t_obj.state if t_obj is not None else "active"
+        if t_state == "archived":
+            archived_topics_count += 1
+        if t_obj is not None and t_obj.name:
+            display = t_obj.name
+        elif concepts:
+            display = max(concepts, key=lambda c: c.updated_at).topic
+        else:
+            display = key
+        goal = t_obj.goal if t_obj is not None else ""
+
+        band_counts = {b: 0 for b in BANDS}
+        due_n = 0
+        untested_n = 0
+        lowest_r: float | None = None
+        last_rev: datetime | None = None
+        last_upd: datetime | None = t_obj.updated_at if t_obj is not None else None
+
+        for c in concepts:
+            band_counts[c.band] += 1
+            if last_upd is None or c.updated_at > last_upd:
+                last_upd = c.updated_at
+            if c.review_count == 0:
+                untested_n += 1
+                continue
+            if c.last_review_at and (last_rev is None or c.last_review_at > last_rev):
+                last_rev = c.last_review_at
+            r = c.live_retrievability(now)
+            if r is not None and (lowest_r is None or r < lowest_r):
+                lowest_r = r
+            if c.due_at is not None and c.due_at <= now:
+                due_n += 1
+
+        due_counts[t_state] += due_n
+        if t_state == "archived" and not include_archived:
+            continue
+
+        days_since_rev = round(max(0.0, (now - last_rev).total_seconds() / 86400.0), 1) if last_rev else None
+        summary = {
+            "topic": display,
+            "topic_key": key,
+            "state": t_state,
+            "goal": goal or None,
+            "total": len(concepts),
+            "due": due_n,
+            "untested": untested_n,
+            "bands": band_counts,
+            "lowest_retrievability": lowest_r,
+            "days_since_review": days_since_rev,
+            "updated_at": fmt_ts(last_upd) if last_upd else None,
+        }
+        upd_ts = last_upd.timestamp() if last_upd else 0.0
+        rows.append((TOPIC_STATE_ORDER.get(t_state, 1), -upd_ts, key, summary))
+
+    rows.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [item[3] for item in rows], archived_topics_count, due_counts
 
 
 # --- Commands ---
@@ -889,24 +1137,48 @@ def cmd_status(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
     state = fold_events(events, warnings)
     now = utc_now()
     active = [c for c in state.concepts.values() if not c.archived]
+    topics_list, archived_topics_count, due_counts = collect_topic_summaries(state, now, include_archived=False)
 
-    due: list[tuple[float, ConceptState]] = []
-    untested: list[ConceptState] = []
+    topic_latest_ts: dict[str, float] = {}
     for c in active:
+        k = normalize_text(c.topic)
+        ts_val = c.updated_at.timestamp()
+        if ts_val > topic_latest_ts.get(k, 0.0):
+            topic_latest_ts[k] = ts_val
+    for k, t_obj in state.topics.items():
+        if t_obj.updated_at:
+            ts_val = t_obj.updated_at.timestamp()
+            if ts_val > topic_latest_ts.get(k, 0.0):
+                topic_latest_ts[k] = ts_val
+
+    due: list[tuple[int, float, datetime, ConceptState]] = []
+    untested: list[tuple[int, float, datetime, ConceptState]] = []
+    for c in active:
+        t_state = state.topic_state(c.topic)
+        if t_state not in {"focus", "active"}:
+            continue
+        tier = 0 if t_state == "focus" else 1
         if c.review_count == 0:
-            untested.append(c)
+            untested.append((tier, -topic_latest_ts.get(normalize_text(c.topic), 0.0), c.created_at, c))
             continue
         r = c.live_retrievability(now)
         if c.due_at is not None and c.due_at <= now:
-            due.append((r if r is not None else 0.0, c))
-    due.sort(key=lambda pair: (pair[0], pair[1].due_at or now))
+            due.append((tier, r if r is not None else 0.0, c.due_at or now, c))
+    due.sort(key=lambda item: (item[0], item[1], item[2]))
+    untested.sort(key=lambda item: (item[0], item[1], item[2]))
 
     topic_concepts: list[dict[str, Any]] = []
+    matched_topics: list[dict[str, Any]] = []
     if args.topic:
+        all_topics, _, _ = collect_topic_summaries(state, now, include_archived=True)
         t_norm = normalize_text(args.topic)
-        matched = [c for c in active if t_norm in normalize_text(c.topic)]
+        q_toks = topic_tokens(args.topic)
+        exact_t = [t for t in all_topics if t["topic_key"] == t_norm]
+        matched_topics = exact_t if exact_t else [t for t in all_topics if q_toks and q_toks <= topic_tokens(t["topic"])]
+        matched_keys = {t["topic_key"] for t in matched_topics}
+        matched = [c for c in active if normalize_text(c.topic) in matched_keys]
         matched.sort(key=lambda c: c.updated_at, reverse=True)
-        topic_concepts = [c.to_summary(now) for c in matched[: args.topic_limit]]
+        topic_concepts = [c.to_summary(now, state.topic_state(c.topic)) for c in matched[: args.topic_limit]]
 
     out: dict[str, Any] = {
         "ok": True,
@@ -918,12 +1190,16 @@ def cmd_status(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
         "preferences": state.preferences,
         "total_concepts": len(active),
         "due_total": len(due),
-        "due": [c.to_summary(now) for _, c in due[: args.due_limit]],
-        "untested": [c.to_summary(now) for c in sorted(untested, key=lambda c: c.created_at)[: args.due_limit]],
+        "due_counts": due_counts,
+        "due": [c.to_summary(now, state.topic_state(c.topic)) for _, _, _, c in due[: args.due_limit]],
+        "untested": [c.to_summary(now, state.topic_state(c.topic)) for _, _, _, c in untested[: args.due_limit]],
+        "topics": topics_list,
+        "archived_topics_count": archived_topics_count,
     }
     if args.topic:
         out["topic"] = args.topic
         out["topic_concepts"] = topic_concepts
+        out["matched_topics"] = matched_topics
     if imported:
         out["auto_imported"] = imported
     if state.warnings:
@@ -939,8 +1215,14 @@ def cmd_find(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
 
     if args.query:
         try:
-            c = resolve_concept(state, args.query, topic=args.topic, include_archived=args.include_archived)
-            detail = c.to_summary(now)
+            c = resolve_concept(
+                state,
+                args.query,
+                topic=args.topic,
+                include_archived=args.include_archived,
+                include_archived_topics=args.include_archived,
+            )
+            detail = c.to_summary(now, state.topic_state(c.topic))
             detail["summary"] = c.summary
             detail["evidence"] = c.evidence
             detail["aliases"] = c.aliases
@@ -951,10 +1233,12 @@ def cmd_find(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
             if err.code not in {"CONCEPT_NOT_FOUND", "AMBIGUOUS_CONCEPT"}:
                 raise
 
-    pool = [c for c in state.concepts.values() if args.include_archived or not c.archived]
+    pool = [
+        c for c in state.concepts.values()
+        if args.include_archived or (not c.archived and state.topic_state(c.topic) != "archived")
+    ]
     if args.topic:
-        t_norm = normalize_text(args.topic)
-        pool = [c for c in pool if t_norm in normalize_text(c.topic)]
+        pool = filter_concepts_by_topic(pool, args.topic)
     if args.query:
         q_norm = normalize_text(args.query)
         q_toks = tokenize(args.query)
@@ -965,15 +1249,22 @@ def cmd_find(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
             if score > 0:
                 scored.append((score, c))
         scored.sort(key=lambda pair: (pair[0], pair[1].updated_at), reverse=True)
-        matches = [c.to_summary(now) for _, c in scored[: args.limit]]
+        matches = [c.to_summary(now, state.topic_state(c.topic)) for _, c in scored[: args.limit]]
     else:
         pool.sort(key=lambda c: c.updated_at, reverse=True)
-        matches = [c.to_summary(now) for c in pool[: args.limit]]
+        matches = [c.to_summary(now, state.topic_state(c.topic)) for c in pool[: args.limit]]
 
     return {"ok": True, "op": "find", "as_of": fmt_ts(now), "exact": False, "count": len(matches), "concepts": matches}
 
 
-def _build_learn_event(args: argparse.Namespace, cid: str, slug: str, now: datetime) -> dict[str, Any]:
+def _build_learn_event(
+    args: argparse.Namespace,
+    cid: str,
+    slug: str,
+    now: datetime,
+    *,
+    activate_topic_name: str | None = None,
+) -> dict[str, Any]:
     ev: dict[str, Any] = {
         "eid": args.eid or f"e_{uuid.uuid4().hex[:8]}",
         "ts": fmt_ts(now),
@@ -1004,6 +1295,8 @@ def _build_learn_event(args: argparse.Namespace, cid: str, slug: str, now: datet
         ev["archived"] = True
     elif args.unarchive:
         ev["archived"] = False
+    if activate_topic_name is not None:
+        ev["activate_topic"] = activate_topic_name
     return ev
 
 
@@ -1014,18 +1307,19 @@ def _validate_non_blank(name: str, value: str | None) -> None:
 
 def _resolve_for_learn(state: StoreState, ref: str, *, unarchive: bool) -> ConceptState:
     if unarchive:
-        archived_only = StoreState(concepts={k: v for k, v in state.concepts.items() if v.archived})
+        archived_only = StoreState(concepts={k: v for k, v in state.concepts.items() if v.archived}, topics=state.topics)
         try:
             return resolve_concept(archived_only, ref, topic=None, include_archived=True)
         except CliError as err:
             if err.code != "CONCEPT_NOT_FOUND":
                 raise
         return resolve_concept(state, ref, topic=None, include_archived=True)
-    try:
-        return resolve_concept(state, ref, topic=None, include_archived=False)
-    except CliError as err:
-        if err.code != "CONCEPT_NOT_FOUND":
-            raise
+    for inc_arch, inc_arch_topics in ((False, False), (False, True), (True, True)):
+        try:
+            return resolve_concept(state, ref, topic=None, include_archived=inc_arch, include_archived_topics=inc_arch_topics)
+        except CliError as err:
+            if err.code != "CONCEPT_NOT_FOUND" or inc_arch:
+                raise
     return resolve_concept(state, ref, topic=None, include_archived=True)
 
 
@@ -1053,7 +1347,8 @@ def cmd_learn(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
                 if req_target.cid != prev_cid:
                     raise CliError("EID_CONFLICT", f"Event ID {args.eid} belongs to {prev_cid}, not {req_target.cid}.", 3)
             prev_slug = prev.get("slug") or state.concepts[prev_cid].slug
-            candidate_ev = _build_learn_event(args, prev_cid, args.slug or prev_slug, now)
+            prev_act = prev.get("activate_topic") if args.activate_topic else None
+            candidate_ev = _build_learn_event(args, prev_cid, args.slug or prev_slug, now, activate_topic_name=prev_act)
             if payload_fingerprint(candidate_ev) != payload_fingerprint(prev):
                 raise CliError("EID_CONFLICT", f"Event ID {args.eid} already exists with different payload.", 3)
             return {
@@ -1062,8 +1357,17 @@ def cmd_learn(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
                 "eid": prev["eid"],
                 "deduplicated": True,
                 "as_of": fmt_ts(now),
-                "concept": state.concepts[prev_cid].to_summary(now),
+                "concept": state.concepts[prev_cid].to_summary(now, state.topic_state(state.concepts[prev_cid].topic)),
             }
+
+        notices: list[str] = []
+        activate_topic_name: str | None = None
+
+        def _canonical_topic_display(raw_t: str) -> str:
+            t_obj = state.topics.get(normalize_text(raw_t))
+            if t_obj is not None and t_obj.name:
+                return t_obj.name
+            return clean_display_topic(raw_t)
 
         if args.id:
             target = _resolve_for_learn(state, args.id, unarchive=bool(args.unarchive))
@@ -1071,8 +1375,34 @@ def cmd_learn(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
             slug = normalize_text(args.slug) if args.slug is not None else normalize_text(target.slug)
             new_topic = args.topic.strip() if args.topic is not None else target.topic
             new_title = args.title.strip() if args.title is not None else target.title
+            dest_t_state = state.topic_state(new_topic)
+            moving_topic = args.topic is not None and normalize_text(args.topic) != normalize_text(target.topic)
             will_be_active = (not args.archive) and (args.unarchive or not target.archived)
             if will_be_active:
+                if dest_t_state == "archived":
+                    if args.activate_topic:
+                        activate_topic_name = _canonical_topic_display(new_topic)
+                    else:
+                        raise CliError(
+                            "TOPIC_ARCHIVED",
+                            f"Topic '{new_topic}' is archived; cannot modify active concept '{cid}'.",
+                            3,
+                            hint=f"Run 'study.py topic --activate \"{new_topic}\"' first, or pass --activate-topic.",
+                        )
+                elif dest_t_state == "paused":
+                    if args.activate_topic:
+                        activate_topic_name = _canonical_topic_display(new_topic)
+                    elif moving_topic:
+                        raise CliError(
+                            "TOPIC_PAUSED",
+                            f"Destination topic '{new_topic}' is paused.",
+                            3,
+                            hint=f"Run 'study.py topic --activate \"{new_topic}\"' first, or pass --activate-topic.",
+                        )
+                    else:
+                        notices.append(
+                            f"Topic '{new_topic}' is paused (excluded from global due/untested queues). Run 'study.py topic --activate \"{new_topic}\"' to resume."
+                        )
                 for other in state.concepts.values():
                     if other.cid == cid or other.archived:
                         continue
@@ -1084,14 +1414,43 @@ def cmd_learn(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
                             "CONCEPT_EXISTS",
                             f"Active concept already conflicts on slug or (topic, title): {other.cid} ({other.slug}).",
                             3,
-                            candidates=[candidate_brief(other)],
+                            candidates=[candidate_brief(other, state.topic_state(other.topic))],
                             hint="Pick a distinct --slug/--title or archive the conflicting concept first.",
                         )
         else:
             if not args.topic or not args.title:
                 raise CliError("MISSING_ARGS", "Creating a concept requires --topic and --title (or pass --id to update).", 2)
+            t_state = state.topic_state(args.topic)
+            if t_state in {"paused", "archived"}:
+                if args.activate_topic:
+                    activate_topic_name = _canonical_topic_display(args.topic)
+                else:
+                    code = "TOPIC_PAUSED" if t_state == "paused" else "TOPIC_ARCHIVED"
+                    raise CliError(
+                        code,
+                        f"Topic '{args.topic}' is {t_state}; new concepts would be hidden from due/untested queues.",
+                        3,
+                        hint=f"Run 'study.py topic --activate \"{args.topic}\"' first, or pass --activate-topic.",
+                    )
             slug = normalize_text(args.slug) if args.slug is not None else make_slug(args.topic, args.title)
             t_norm = normalize_text(args.topic)
+            t_slug = slugify(args.topic)
+            seen_similar_topics: set[str] = set()
+            for existing_c in state.concepts.values():
+                if existing_c.archived:
+                    continue
+                other_key = normalize_text(existing_c.topic)
+                if other_key != t_norm and slugify(existing_c.topic) == t_slug and other_key not in seen_similar_topics:
+                    seen_similar_topics.add(other_key)
+                    notices.append(
+                        f"Similar existing topic '{existing_c.topic}' (state={state.topic_state(existing_c.topic)}) shares slug '{t_slug}'; verify topic name to avoid fragmentation."
+                    )
+            for other_key, t_obj in state.topics.items():
+                if other_key != t_norm and slugify(t_obj.name) == t_slug and other_key not in seen_similar_topics:
+                    seen_similar_topics.add(other_key)
+                    notices.append(
+                        f"Similar existing topic '{t_obj.name}' (state={t_obj.state}) shares slug '{t_slug}'; verify topic name to avoid fragmentation."
+                    )
             title_norm = normalize_text(args.title)
             title_toks = tokenize(args.title)
             for c in state.concepts.values():
@@ -1102,7 +1461,7 @@ def cmd_learn(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
                         "CONCEPT_EXISTS",
                         f"Concept already exists: {c.cid} ({c.slug}).",
                         3,
-                        candidates=[candidate_brief(c)],
+                        candidates=[candidate_brief(c, state.topic_state(c.topic))],
                         hint=f"Update it with 'study learn --id {c.cid} ...'.",
                     )
                 if not args.allow_similar and normalize_text(c.topic) == t_norm:
@@ -1111,25 +1470,31 @@ def cmd_learn(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
                             "NEAR_DUPLICATE_CONCEPT",
                             f"Very similar concept exists in topic '{c.topic}': {c.title} ({c.cid}).",
                             3,
-                            candidates=[candidate_brief(c)],
+                            candidates=[candidate_brief(c, state.topic_state(c.topic))],
                             hint=f"Reuse '--id {c.cid}', or pass --allow-similar with a distinct --slug.",
                         )
             cid = f"c_{uuid.uuid4().hex[:8]}"
 
-        ev = _build_learn_event(args, cid, slug, now)
+        if activate_topic_name is not None:
+            notices.append(f"Activated topic '{activate_topic_name}' via --activate-topic.")
+
+        ev = _build_learn_event(args, cid, slug, now, activate_topic_name=activate_topic_name)
         saved, dedup = append_event(store_path, ev, events, state.retracted_eids, auto_eid=(args.eid is None))
         if not dedup:
             events.append(saved)
         new_state = fold_events(events, warnings)
         concept = new_state.concepts[cid]
-        return {
+        out: dict[str, Any] = {
             "ok": True,
             "op": "learn",
             "eid": saved["eid"],
             "deduplicated": dedup,
             "as_of": fmt_ts(now),
-            "concept": concept.to_summary(now),
+            "concept": concept.to_summary(now, new_state.topic_state(concept.topic)),
         }
+        if notices and not dedup:
+            out["notice"] = " ".join(notices)
+        return out
 
 
 def cmd_review(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
@@ -1141,7 +1506,20 @@ def cmd_review(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
         events, warnings = load_raw_events(store_path)
         now = monotonic_now(events)
         state = fold_events(events, warnings)
-        target = resolve_concept(state, args.id, topic=args.topic, include_archived=False)
+        try:
+            target = resolve_concept(state, args.id, topic=args.topic, include_archived=False, include_archived_topics=False)
+        except CliError as err:
+            if err.code != "CONCEPT_NOT_FOUND":
+                raise
+            target = resolve_concept(state, args.id, topic=args.topic, include_archived=False, include_archived_topics=True)
+        target_t_state = state.topic_state(target.topic)
+        if target_t_state == "archived":
+            raise CliError(
+                "TOPIC_ARCHIVED",
+                f"Topic '{target.topic}' is archived; cannot review concept '{target.cid}'.",
+                3,
+                hint=f"Run 'study.py topic --activate \"{target.topic}\"' first.",
+            )
         before_s, before_sf, before_d = target.stability_days, target.stability_fast_days, target.difficulty
 
         ev: dict[str, Any] = {
@@ -1176,13 +1554,13 @@ def cmd_review(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
         matched = next((h for h in reversed(concept.history) if h.get("eid") == saved["eid"]), None)
         if matched is None:
             raise CliError("EID_CONFLICT", f"Review event {saved['eid']} is not active (possibly retracted).", 3)
-        return {
+        out: dict[str, Any] = {
             "ok": True,
             "op": "review",
             "eid": saved["eid"],
             "deduplicated": dedup,
             "as_of": fmt_ts(now),
-            "concept": concept.to_summary(now),
+            "concept": concept.to_summary(now, new_state.topic_state(concept.topic)),
             "grading": {
                 "raw_grade": matched["raw_grade"],
                 "effective_grade": matched["effective_grade"],
@@ -1210,10 +1588,238 @@ def cmd_review(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
                 "due_at": fmt_ts(concept.due_at) if concept.due_at else None,
             },
         }
+        if new_state.topic_state(concept.topic) == "paused":
+            out["notice"] = (
+                f"Topic '{concept.topic}' is paused (excluded from global due/untested queues). "
+                f"Run 'study.py topic --activate \"{concept.topic}\"' to resume."
+            )
+        return out
+
+
+def cmd_topic(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
+    maybe_auto_import(store_path)
+    requested_state: str | None = None
+    if args.focus:
+        requested_state = "focus"
+    elif args.activate:
+        requested_state = "active"
+    elif args.pause:
+        requested_state = "paused"
+    elif args.archive:
+        requested_state = "archived"
+
+    has_goal_change = args.goal is not None or bool(args.clear_goal)
+    is_mutation = requested_state is not None or has_goal_change or bool(args.exclusive)
+
+    if not is_mutation:
+        if args.names:
+            raise CliError(
+                "MISSING_ARGS",
+                "Specify a topic action (--focus, --activate/--resume, --pause, --archive, --goal, or --clear-goal), or omit names to list topics.",
+                2,
+            )
+        events, warnings = load_raw_events(store_path)
+        state = fold_events(events, warnings)
+        now = utc_now()
+        topics_list, archived_count, due_counts = collect_topic_summaries(
+            state, now, include_archived=bool(args.include_archived)
+        )
+        return {
+            "ok": True,
+            "op": "topic",
+            "as_of": fmt_ts(now),
+            "topics": topics_list,
+            "due_counts": due_counts,
+            "archived_topics_count": archived_count,
+        }
+
+    if not args.names:
+        raise CliError("MISSING_ARGS", "Topic mutation requires at least one topic name.", 2)
+    if args.exclusive and requested_state != "focus":
+        raise CliError("INVALID_ARG", "--exclusive can only be used with --focus.", 2)
+    if args.goal is not None and args.clear_goal:
+        raise CliError("INVALID_ARG", "Cannot pass both --goal and --clear-goal.", 2)
+    if has_goal_change and len(args.names) != 1:
+        raise CliError("INVALID_ARG", "--goal and --clear-goal apply to exactly one topic.", 2)
+    if args.goal is not None and not args.goal.strip():
+        raise CliError("INVALID_ARG", "--goal cannot be blank; use --clear-goal to remove a goal.", 2)
+
+    cleaned_names: list[str] = []
+    seen_keys: set[str] = set()
+    for raw in args.names:
+        c_name = clean_display_topic(raw)
+        if not c_name:
+            raise CliError("INVALID_ARG", "Topic name cannot be blank.", 2)
+        k = normalize_text(c_name)
+        if k not in seen_keys:
+            seen_keys.add(k)
+            cleaned_names.append(c_name)
+
+    with store_lock(store_path):
+        events, warnings = load_raw_events(store_path)
+        now = monotonic_now(events)
+        state = fold_events(events, warnings)
+
+        all_summaries, _, _ = collect_topic_summaries(state, now, include_archived=True)
+        known_by_key = {row["topic_key"]: row for row in all_summaries}
+
+        changes: list[dict[str, Any]] = []
+        created_topics: list[str] = []
+        resumed_backlog: dict[str, int] = {}
+        effective_changes: list[dict[str, Any]] = []
+        topic_notices: list[str] = []
+
+        for name in cleaned_names:
+            key = normalize_text(name)
+            existing = known_by_key.get(key)
+            if existing is None:
+                if requested_state in {"focus", "active"}:
+                    created_topics.append(name)
+                    q_toks = topic_tokens(name)
+                    near = [
+                        row["topic"]
+                        for row in all_summaries
+                        if row["topic_key"] != key
+                        and (
+                            slugify(row["topic"]) == slugify(name)
+                            or key in row["topic_key"]
+                            or row["topic_key"] in key
+                            or jaccard(q_toks, topic_tokens(row["topic"])) >= 0.5
+                        )
+                    ]
+                    if near:
+                        topic_notices.append(
+                            f"Created new topic '{name}'; similar existing topic(s) found: {', '.join(near[:3])}."
+                        )
+                else:
+                    q_toks = topic_tokens(name)
+                    scored = sorted(
+                        all_summaries,
+                        key=lambda row: (
+                            1.0 if key in row["topic_key"] or row["topic_key"] in key else jaccard(q_toks, topic_tokens(row["topic"]))
+                        ),
+                        reverse=True,
+                    )
+                    cands = [
+                        {"topic": row["topic"], "state": row["state"], "total": row["total"]}
+                        for row in scored[:3]
+                        if (key in row["topic_key"] or row["topic_key"] in key or jaccard(q_toks, topic_tokens(row["topic"])) > 0)
+                    ]
+                    raise CliError(
+                        "TOPIC_NOT_FOUND",
+                        f"No existing topic matches '{name}' exactly.",
+                        3,
+                        candidates=cands,
+                        hint="Pass the exact topic name from 'study.py topic'.",
+                    )
+
+            prev_state = existing["state"] if existing else "active"
+            prev_goal = (existing["goal"] or "") if existing else ""
+            next_state = requested_state if requested_state is not None else prev_state
+            next_goal = "" if args.clear_goal else (args.goal.strip() if args.goal is not None else prev_goal)
+            display = existing["topic"] if existing is not None else name
+
+            ch_item: dict[str, Any] = {"topic": display}
+            if requested_state is not None:
+                ch_item["state"] = next_state
+            if args.clear_goal:
+                ch_item["goal"] = ""
+            elif args.goal is not None:
+                ch_item["goal"] = next_goal
+            changes.append(ch_item)
+
+            if existing is None or next_state != prev_state or next_goal != prev_goal:
+                effective_changes.append({"topic": display, "from_state": prev_state if existing else None, "to_state": next_state, "goal": next_goal or None})
+                if existing is not None and prev_state in {"paused", "archived"} and next_state in {"focus", "active"}:
+                    resumed_backlog[display] = existing["due"]
+
+        demoted_focus: list[str] = []
+        if args.exclusive:
+            target_keys = {normalize_text(n) for n in cleaned_names}
+            for row in all_summaries:
+                if row["state"] == "focus" and row["topic_key"] not in target_keys:
+                    demoted_focus.append(row["topic"])
+
+        if args.eid and args.eid in state.events_by_id:
+            prev = state.events_by_id[args.eid]
+            if args.eid in state.retracted_eids:
+                raise CliError("EID_CONFLICT", f"Event ID {args.eid} was retracted and cannot be reused.", 3)
+            if prev.get("op") != "topic.set":
+                raise CliError("EID_CONFLICT", f"Event ID {args.eid} already exists for another operation.", 3)
+            candidate_ev: dict[str, Any] = {"eid": args.eid, "ts": fmt_ts(now), "op": "topic.set", "changes": changes}
+            if args.exclusive:
+                candidate_ev["exclusive_focus"] = True
+            if payload_fingerprint(prev) != payload_fingerprint(candidate_ev):
+                raise CliError("EID_CONFLICT", f"Event ID {args.eid} already exists with different payload.", 3)
+            topics_list, archived_count, due_counts = collect_topic_summaries(state, now, include_archived=bool(args.include_archived))
+            return {
+                "ok": True,
+                "op": "topic",
+                "eid": prev["eid"],
+                "deduplicated": True,
+                "as_of": fmt_ts(now),
+                "changed": [],
+                "topics": topics_list,
+                "due_counts": due_counts,
+                "archived_topics_count": archived_count,
+            }
+
+        if not effective_changes and not demoted_focus:
+            topics_list, archived_count, due_counts = collect_topic_summaries(state, now, include_archived=bool(args.include_archived))
+            return {
+                "ok": True,
+                "op": "topic",
+                "as_of": fmt_ts(now),
+                "noop": True,
+                "changed": [],
+                "topics": topics_list,
+                "due_counts": due_counts,
+                "archived_topics_count": archived_count,
+            }
+
+        ev: dict[str, Any] = {
+            "eid": args.eid or f"e_{uuid.uuid4().hex[:8]}",
+            "ts": fmt_ts(now),
+            "op": "topic.set",
+            "changes": changes,
+        }
+        if args.exclusive:
+            ev["exclusive_focus"] = True
+
+        saved, dedup = append_event(store_path, ev, events, state.retracted_eids, auto_eid=(args.eid is None))
+        if not dedup:
+            events.append(saved)
+        new_state = fold_events(events, warnings)
+        topics_list, archived_count, due_counts = collect_topic_summaries(
+            new_state, now, include_archived=bool(args.include_archived)
+        )
+        out: dict[str, Any] = {
+            "ok": True,
+            "op": "topic",
+            "eid": saved["eid"],
+            "deduplicated": dedup,
+            "as_of": fmt_ts(now),
+            "changed": [] if dedup else effective_changes,
+            "topics": topics_list,
+            "due_counts": due_counts,
+            "archived_topics_count": archived_count,
+        }
+        if not dedup:
+            if created_topics:
+                out["created_topics"] = created_topics
+            if demoted_focus:
+                out["demoted_focus"] = demoted_focus
+            if resumed_backlog:
+                out["resumed_due_backlog"] = resumed_backlog
+            if topic_notices:
+                out["notice"] = " ".join(topic_notices)
+        return out
 
 
 def cmd_pref(store_path: Path, args: argparse.Namespace) -> dict[str, Any]:
     maybe_auto_import(store_path)
+    if args.remove and args.retention is not None:
+        raise CliError("INVALID_ARG", "Cannot combine --remove with --retention; run them separately.", 2)
     if args.retention is not None and not (0.70 <= args.retention <= 0.97):
         raise CliError("INVALID_ARG", "--retention must be between 0.70 and 0.97", 2)
     with store_lock(store_path):
@@ -1355,18 +1961,42 @@ def format_human(payload: dict[str, Any]) -> str:
         lines = [f"Error [{err.get('code')}]: {err.get('message')}"]
         if err.get("candidates"):
             for c in err["candidates"]:
-                lines.append(f"  - {c['id']} ({c['slug']}): {c['title']}")
+                if "id" in c:
+                    lines.append(f"  - {c['id']} ({c['slug']}): {c['title']}")
+                elif "topic" in c:
+                    lines.append(f"  - {c['topic']} (state={c['state']}, total={c['total']})")
+                else:
+                    lines.append(f"  - {c}")
         if err.get("hint"):
             lines.append(f"Hint: {err['hint']}")
         return "\n".join(lines)
 
     op = payload.get("op")
     if op == "status":
-        lines = [f"Study Status ({payload['as_of']}) — {payload['total_concepts']} concepts, {payload['due_total']} due"]
+        lines = [f"Study Status ({payload['as_of']}): {payload['total_concepts']} concepts, {payload['due_total']} due"]
+        if payload.get("topic"):
+            matched_topics = payload.get("matched_topics", [])
+            if matched_topics:
+                for t in matched_topics:
+                    goal_str = f" | goal: {t['goal']}" if t.get("goal") else ""
+                    lines.append(f"  [MATCHED {t['state'].upper()}] {t['topic']}: {t['total']} concepts, {t['due']} due{goal_str}")
+            else:
+                lines.append(f"  [TOPIC '{payload['topic']}'] not tracked")
+            for c in payload.get("topic_concepts", []):
+                lines.append(f"  [CONCEPT {c['band']} R={c['retrievability']}] {c['id']} ({c['slug']}): {c['title']}")
+        for t in payload.get("topics", []):
+            goal_str = f" | goal: {t['goal']}" if t.get("goal") else ""
+            lines.append(f"  [{t['state'].upper()}] {t['topic']}: {t['total']} concepts, {t['due']} due{goal_str}")
         for c in payload.get("due", []):
-            lines.append(f"  [DUE R={c['retrievability']}] {c['id']} ({c['slug']}) — {c['title']}")
+            lines.append(f"  [DUE R={c['retrievability']} {c['band']}] {c['id']} ({c['slug']}): {c['title']}")
         for c in payload.get("untested", []):
-            lines.append(f"  [NEW] {c['id']} ({c['slug']}) — {c['title']}")
+            lines.append(f"  [NEW {c['band']}] {c['id']} ({c['slug']}): {c['title']}")
+        return "\n".join(lines)
+    if op == "topic":
+        lines = [f"Topics ({payload['as_of']}): {len(payload.get('topics', []))} shown, {payload.get('archived_topics_count', 0)} archived"]
+        for t in payload.get("topics", []):
+            goal_str = f" | goal: {t['goal']}" if t.get("goal") else ""
+            lines.append(f"  [{t['state'].upper()}] {t['topic']}: {t['total']} total, {t['due']} due, {t['untested']} untested{goal_str}")
         return "\n".join(lines)
     return json.dumps(payload, indent=2, ensure_ascii=False)
 
@@ -1402,8 +2032,10 @@ def build_parser() -> argparse.ArgumentParser:
     l.add_argument("--resolve-misconception", action="append", default=[])
     l.add_argument("--alias", action="append", default=[])
     l.add_argument("--allow-similar", action="store_true")
-    l.add_argument("--archive", action="store_true")
-    l.add_argument("--unarchive", action="store_true")
+    l_arch = l.add_mutually_exclusive_group()
+    l_arch.add_argument("--archive", action="store_true")
+    l_arch.add_argument("--unarchive", action="store_true")
+    l.add_argument("--activate-topic", action="store_true", help="Activate a paused or archived topic before creating/updating in it")
     l.add_argument("--eid", help="Optional caller idempotency key")
 
     r = sub.add_parser("review", help="Grade a retrieval attempt and advance FSRS-7 DSR")
@@ -1420,9 +2052,23 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--reply-seconds", type=int)
     r.add_argument("--eid", help="Optional caller idempotency key")
 
+    tp = sub.add_parser("topic", help="List topics/goals or set topic state (focus, active, paused, archived)")
+    tp.add_argument("names", nargs="*", help="Exact topic name(s) to update; omit to list topics")
+    tp_state = tp.add_mutually_exclusive_group()
+    tp_state.add_argument("--focus", action="store_true", help="Pin topic(s) to top of due/untested queues")
+    tp_state.add_argument("--activate", "--resume", dest="activate", action="store_true", help="Set topic(s) to standard active retention")
+    tp_state.add_argument("--pause", action="store_true", help="Pause topic(s) from global due/untested queues without archiving concepts")
+    tp_state.add_argument("--archive", action="store_true", help="Retire topic(s) from global views and block mutations until reactivated")
+    tp.add_argument("--exclusive", action="store_true", help="With --focus, demote other focused topics to active")
+    tp.add_argument("--goal", help="Set a 1-line learning goal for a single topic")
+    tp.add_argument("--clear-goal", action="store_true", help="Clear the learning goal for a single topic")
+    tp.add_argument("--include-archived", action="store_true", help="Include archived topics in output")
+    tp.add_argument("--eid", help="Optional caller idempotency key")
+
     pr = sub.add_parser("pref", help="Read or update learner preferences and desired retention")
-    pr.add_argument("--set")
-    pr.add_argument("--remove")
+    pr_act = pr.add_mutually_exclusive_group()
+    pr_act.add_argument("--set")
+    pr_act.add_argument("--remove")
     pr.add_argument("--topic")
     pr.add_argument("--retention", type=float)
     pr.add_argument("--eid")
@@ -1452,6 +2098,7 @@ def main(argv: list[str] | None = None) -> int:
         "find": cmd_find,
         "learn": cmd_learn,
         "review": cmd_review,
+        "topic": cmd_topic,
         "pref": cmd_pref,
         "retract": cmd_retract,
         "import": cmd_import,

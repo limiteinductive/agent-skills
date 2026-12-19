@@ -397,6 +397,308 @@ class TestStudyMode(unittest.TestCase):
         titles = [c["title"].lower() for c in st["due"] + st["untested"]]
         self.assertNotIn("study preference", titles)
 
+    def test_bands_and_post_lapse_mastery_resurrection_blocked(self) -> None:
+        t0 = datetime(2026, 10, 1, 10, 0, tzinfo=timezone.utc)
+        events = [
+            {"eid": "e0", "ts": study.fmt_ts(t0), "op": "concept.learn", "cid": "c1", "topic": "ML", "title": "RoPE"},
+        ]
+        self.assertEqual(study.fold_events(events).concepts["c1"].band, "untested")
+
+        # One unassisted application pass -> working (needs >=2 passes for solid).
+        events.append({"eid": "e1", "ts": study.fmt_ts(t0 + timedelta(minutes=5)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "application", "hints": 0, "told": False})
+        self.assertEqual(study.fold_events(events).concepts["c1"].band, "working")
+
+        # Second unassisted pass (same day, explanation) -> solid (not yet mastered, <24h).
+        events.append({"eid": "e2", "ts": study.fmt_ts(t0 + timedelta(minutes=20)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "explanation", "hints": 0, "told": False})
+        st_solid = study.fold_events(events).concepts["c1"]
+        self.assertEqual(st_solid.band, "solid")
+        self.assertEqual(st_solid.stage, "practiced")
+
+        # Build high stability across spaced days -> mastered (high enough that post-lapse S stays >= 7d).
+        for idx, days in enumerate((2, 10, 35, 90), start=3):
+            events.append({"eid": f"e{idx}", "ts": study.fmt_ts(t0 + timedelta(days=days)), "op": "concept.review", "cid": "c1", "grade": "easy", "depth": "transfer", "hints": 0, "told": False})
+        c_mast = study.fold_events(events).concepts["c1"]
+        self.assertEqual(c_mast.stage, "mastered")
+        self.assertEqual(c_mast.band, "mastered")
+        self.assertGreater(c_mast.stability_days or 0.0, 70.0)
+
+        # Lapse on high-stability concept: even when post-lapse stability stays >=7d, stage drops to practiced & band to fragile.
+        events.append({"eid": "e_lapse", "ts": study.fmt_ts(t0 + timedelta(days=150)), "op": "concept.review", "cid": "c1", "grade": "again", "depth": "transfer", "hints": 0, "told": False})
+        c_lapsed = study.fold_events(events).concepts["c1"]
+        self.assertGreaterEqual(c_lapsed.stability_days or 0.0, 7.0)
+        self.assertEqual(c_lapsed.stage, "practiced")
+        self.assertEqual(c_lapsed.band, "fragile")
+
+        # One hinted recognition pass (capped to hard=2) must NOT resurrect mastered!
+        events.append({"eid": "e_hint", "ts": study.fmt_ts(t0 + timedelta(days=151)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "recognition", "hints": 1, "told": False})
+        c_hint = study.fold_events(events).concepts["c1"]
+        self.assertGreaterEqual(c_hint.stability_days or 0.0, 7.0)
+        self.assertEqual(c_hint.stage, "practiced")
+        self.assertEqual(c_hint.band, "working")
+
+        # Same-session unassisted high-depth retest (5 min after lapse/hint) must NOT jump straight to mastered!
+        events.append({"eid": "e_recov1", "ts": study.fmt_ts(t0 + timedelta(days=151, minutes=5)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "application", "hints": 0, "told": False})
+        c_recov1 = study.fold_events(events).concepts["c1"]
+        self.assertEqual(c_recov1.stage, "practiced")
+        self.assertEqual(c_recov1.band, "working")
+        self.assertEqual(c_recov1.post_lapse_high_depth_passes, 1)
+
+        # Second unassisted high-depth pass >= 24h after first post-lapse pass restores mastered.
+        events.append({"eid": "e_recov2", "ts": study.fmt_ts(t0 + timedelta(days=152, hours=2)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "transfer", "hints": 0, "told": False})
+        c_recov2 = study.fold_events(events).concepts["c1"]
+        self.assertEqual(c_recov2.stage, "mastered")
+        self.assertEqual(c_recov2.band, "mastered")
+        self.assertEqual(c_recov2.post_lapse_high_depth_passes, 2)
+
+    def test_topic_lifecycle_focus_pause_archive_retract_and_dedup(self) -> None:
+        # Seed due concepts across three topics: HTML (old low-R due), ML (newer due), Rust (focus candidate).
+        old_ts = datetime.now(timezone.utc) - timedelta(days=40)
+        mid_ts = datetime.now(timezone.utc) - timedelta(days=5)
+        self.store.write_text(
+            "\n".join([
+                json.dumps({"eid": "l_html", "ts": study.fmt_ts(old_ts - timedelta(minutes=1)), "op": "concept.learn", "cid": "c_html", "topic": "HTML", "title": "Aria"}),
+                json.dumps({"eid": "r_html", "ts": study.fmt_ts(old_ts), "op": "concept.review", "cid": "c_html", "grade": "good", "depth": "recall", "hints": 0, "told": False, "evidence": "ok"}),
+                json.dumps({"eid": "l_ml", "ts": study.fmt_ts(mid_ts - timedelta(minutes=1)), "op": "concept.learn", "cid": "c_ml", "topic": "ML", "title": "FlashAttention"}),
+                json.dumps({"eid": "r_ml", "ts": study.fmt_ts(mid_ts), "op": "concept.review", "cid": "c_ml", "grade": "good", "depth": "recall", "hints": 0, "told": False, "evidence": "ok"}),
+                json.dumps({"eid": "l_rust", "ts": study.fmt_ts(mid_ts - timedelta(minutes=2)), "op": "concept.learn", "cid": "c_rust", "topic": "Rust", "title": "Lifetimes"}),
+                json.dumps({"eid": "r_rust", "ts": study.fmt_ts(mid_ts), "op": "concept.review", "cid": "c_rust", "grade": "good", "depth": "recall", "hints": 0, "told": False, "evidence": "ok"}),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+
+        # Without focus, lowest-R (HTML) surfaces first.
+        rc, st0 = self.run_cli("status")
+        self.assertEqual(rc, 0)
+        self.assertEqual(st0["due"][0]["id"], "c_html")
+
+        # Focus Rust with a goal -> Rust jumps ahead of lower-R HTML!
+        rc, tf = self.run_cli("topic", "Rust", "--focus", "--goal", "Borrow checker mastery")
+        self.assertEqual(rc, 0)
+        rc, st1 = self.run_cli("status")
+        self.assertEqual(st1["due"][0]["id"], "c_rust")
+        self.assertEqual(st1["due"][0]["topic_state"], "focus")
+
+        # Exclusive focus switch ML -> Rust -> ML within 60s must NOT be swallowed by auto-dedup.
+        rc, f_ml = self.run_cli("topic", "ML", "--focus", "--exclusive")
+        self.assertEqual(rc, 0)
+        self.assertIn("Rust", f_ml.get("demoted_focus", []))
+        rc, _ = self.run_cli("topic", "Rust", "--focus", "--exclusive")
+        self.assertEqual(rc, 0)
+        rc, f_ml2 = self.run_cli("topic", "ML", "--focus", "--exclusive")
+        self.assertEqual(rc, 0)
+        self.assertFalse(f_ml2.get("deduplicated"))
+        rc, st_ex = self.run_cli("status")
+        self.assertEqual(st_ex["due"][0]["id"], "c_ml")
+
+        # Retracting exclusive focus restores Rust as focus.
+        rc, _ = self.run_cli("retract", "--event-id", f_ml2["eid"], "--reason", "undo switch", "--yes")
+        self.assertEqual(rc, 0)
+        rc, st_undo = self.run_cli("status")
+        self.assertEqual(st_undo["due"][0]["id"], "c_rust")
+
+        # Bulk pause HTML and ML in one event; both disappear from global due, while due_counts tracks paused due.
+        rc, tp = self.run_cli("topic", "HTML", "ML", "--pause")
+        self.assertEqual(rc, 0)
+        rc, st_p = self.run_cli("status")
+        self.assertEqual([c["id"] for c in st_p["due"]], ["c_rust"])
+        self.assertEqual(st_p["due_counts"]["paused"], 2)
+
+        # No-op pause returns noop=True without writing a new event.
+        rc, tp_noop = self.run_cli("topic", "HTML", "--pause")
+        self.assertEqual(rc, 0)
+        self.assertTrue(tp_noop.get("noop"))
+
+        # Exact match typo protection: pausing 'M' fails with TOPIC_NOT_FOUND instead of hitting 'ML'.
+        rc, tp_err = self.run_cli("topic", "M", "--pause")
+        self.assertEqual(rc, 3)
+        self.assertEqual(tp_err["error"]["code"], "TOPIC_NOT_FOUND")
+
+        # Creating a new concept in paused topic fails closed with TOPIC_PAUSED; --activate-topic activates and creates.
+        rc, bad_learn = self.run_cli("learn", "--topic", "HTML", "--title", "Roles")
+        self.assertEqual(rc, 3)
+        self.assertEqual(bad_learn["error"]["code"], "TOPIC_PAUSED")
+
+        # Reviewing an existing concept in a paused topic succeeds WITHOUT auto-resuming and emits notice.
+        rc, rev_p = self.run_cli("review", "--id", "c_html", "--grade", "good", "--depth", "recall", "--evidence", "recalled")
+        self.assertEqual(rc, 0)
+        self.assertEqual(rev_p["concept"]["topic_state"], "paused")
+        self.assertIn("paused", rev_p.get("notice", "").lower())
+
+        # Archiving ML blocks reviews until reactivated; reactivating reports resumed_due_backlog.
+        rc, _ = self.run_cli("topic", "ML", "--archive")
+        self.assertEqual(rc, 0)
+        rc, rev_arch = self.run_cli("review", "--id", "c_ml", "--grade", "good", "--depth", "recall", "--evidence", "x")
+        self.assertEqual(rc, 3)
+        self.assertEqual(rev_arch["error"]["code"], "TOPIC_ARCHIVED")
+        rc, res_ml = self.run_cli("topic", "ML", "--resume")
+        self.assertEqual(rc, 0)
+        self.assertEqual(res_ml["resumed_due_backlog"]["ML"], 1)
+
+        # --activate-topic on learn reactivates paused HTML atomically, preserves casing, and retracts cleanly!
+        rc, ok_learn = self.run_cli("learn", "--topic", "html", "--title", "Roles", "--activate-topic", "--eid", "act_html_1")
+        self.assertEqual(rc, 0)
+        self.assertEqual(ok_learn["concept"]["topic_state"], "active")
+        # Retracting that single learn event restores HTML back to paused!
+        rc, _ = self.run_cli("retract", "--event-id", "act_html_1", "--reason", "undo atomic activate", "--yes")
+        self.assertEqual(rc, 0)
+        rc, st_after_rt = self.run_cli("status", "--topic", "HTML")
+        self.assertEqual(st_after_rt["matched_topics"][0]["state"], "paused")
+        self.assertEqual(st_after_rt["matched_topics"][0]["topic"], "HTML")
+
+    def test_r2_fixes_archived_learn_id_resolve_human_and_empty_topic_status(self) -> None:
+        # 1. Archived topic blocks in-place learn --id updates, honors --activate-topic, and does not collide in resolve/find.
+        rc, c_old = self.run_cli("learn", "--topic", "OldML", "--title", "Attention")
+        self.assertEqual(rc, 0)
+        cid_old = c_old["concept"]["id"]
+        rc, c_uniq = self.run_cli("learn", "--topic", "OldML", "--title", "UniqueLegacy")
+        self.assertEqual(rc, 0)
+        rc, c_new = self.run_cli("learn", "--topic", "Transformers", "--title", "Attention")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.run_cli("topic", "OldML", "--archive")[0], 0)
+
+        # In-place update on archived topic fails closed with TOPIC_ARCHIVED.
+        rc, err_upd = self.run_cli("learn", "--id", cid_old, "--summary", "edited")
+        self.assertEqual(rc, 3)
+        self.assertEqual(err_upd["error"]["code"], "TOPIC_ARCHIVED")
+
+        # Archiving the concept itself is exempt even inside an archived topic; unarchiving without --activate-topic fails closed.
+        self.assertEqual(self.run_cli("learn", "--id", cid_old, "--archive")[0], 0)
+        rc, err_unarch = self.run_cli("learn", "--id", cid_old, "--unarchive")
+        self.assertEqual(rc, 3)
+        self.assertEqual(err_unarch["error"]["code"], "TOPIC_ARCHIVED")
+
+        # Passing --activate-topic on learn --id --unarchive activates OldML atomically.
+        rc, ok_unarch = self.run_cli("learn", "--id", cid_old, "--unarchive", "--activate-topic", "--eid", "unarch_act")
+        self.assertEqual(rc, 0)
+        self.assertEqual(ok_unarch["concept"]["topic_state"], "active")
+        self.assertEqual(self.run_cli("topic", "OldML", "--archive")[0], 0)
+
+        # Active review/find by title "Attention" resolves cleanly to Transformers without AMBIGUOUS_CONCEPT!
+        rc, f_att = self.run_cli("find", "Attention")
+        self.assertEqual(rc, 0)
+        self.assertTrue(f_att["exact"])
+        self.assertEqual(f_att["concept"]["id"], c_new["concept"]["id"])
+
+        # Archived-topic-only concept does NOT leak into find without --include-archived.
+        rc, f_uniq = self.run_cli("find", "UniqueLegacy")
+        self.assertEqual(rc, 0)
+        self.assertFalse(f_uniq["exact"])
+        self.assertEqual(f_uniq["count"], 0)
+
+        # 2. Empty exact topic 'Rust' does NOT leak concepts from 'Rust Async' in status --topic.
+        self.assertEqual(self.run_cli("topic", "Rust", "--focus")[0], 0)
+        self.assertEqual(self.run_cli("learn", "--topic", "Rust Async", "--title", "Pin")[0], 0)
+        rc, st_rust = self.run_cli("status", "--topic", "Rust")
+        self.assertEqual(rc, 0)
+        self.assertEqual([t["topic"] for t in st_rust["matched_topics"]], ["Rust"])
+        self.assertEqual(st_rust["topic_concepts"], [])
+
+        # 3. --human mode handles TOPIC_NOT_FOUND candidates AND status --topic without crashing or hiding archived topics!
+        buf_err = StringIO()
+        with contextlib.redirect_stdout(buf_err):
+            rc = study.main(["--store", str(self.store), "--human", "topic", "Old", "--pause"])
+        self.assertEqual(rc, 3)
+        self.assertIn("OldML", buf_err.getvalue())
+
+        buf_st = StringIO()
+        with contextlib.redirect_stdout(buf_st):
+            rc = study.main(["--store", str(self.store), "--human", "status", "--topic", "OldML"])
+        self.assertEqual(rc, 0)
+        self.assertIn("[MATCHED ARCHIVED] OldML", buf_st.getvalue())
+
+        # 4. Out-of-order topic --eid retry returns deduplicated=True with empty changed=[].
+        rc, _ = self.run_cli("topic", "Rust", "--pause", "--eid", "tp_a")
+        self.assertEqual(rc, 0)
+        rc, _ = self.run_cli("topic", "Rust", "--activate", "--eid", "tp_b")
+        self.assertEqual(rc, 0)
+        rc, retry_a = self.run_cli("topic", "Rust", "--pause", "--eid", "tp_a")
+        self.assertEqual(rc, 0)
+        self.assertTrue(retry_a["deduplicated"])
+        self.assertEqual(retry_a["changed"], [])
+
+        # 5. Symmetric dedup barrier: learn --activate-topic -> topic --archive -> same learn --activate-topic within 60s re-activates cleanly!
+        rc, act1 = self.run_cli("learn", "--id", cid_old, "--summary", "s1", "--activate-topic")
+        self.assertEqual(rc, 0)
+        self.assertFalse(act1["deduplicated"])
+        self.assertEqual(act1["concept"]["topic_state"], "active")
+        self.assertEqual(self.run_cli("topic", "OldML", "--archive")[0], 0)
+        rc, act2 = self.run_cli("learn", "--id", cid_old, "--summary", "s1", "--activate-topic")
+        self.assertEqual(rc, 0)
+        self.assertFalse(act2["deduplicated"])
+        self.assertEqual(act2["concept"]["topic_state"], "active")
+        rc, rev_ok = self.run_cli("review", "--id", cid_old, "--grade", "good", "--depth", "recall", "--evidence", "works")
+        self.assertEqual(rc, 0)
+
+        # 6. pref --remove combined with --retention fails closed with INVALID_ARG instead of silently dropping --remove.
+        rc, bad_pref = self.run_cli("pref", "--remove", "foo", "--retention", "0.85")
+        self.assertEqual(rc, 2)
+        self.assertEqual(bad_pref["error"]["code"], "INVALID_ARG")
+
+    def test_exact_topic_filter_and_custom_store_no_auto_import(self) -> None:
+        self.assertEqual(self.run_cli("learn", "--topic", "C", "--title", "Pointers")[0], 0)
+        self.assertEqual(self.run_cli("learn", "--topic", "C++", "--title", "Templates")[0], 0)
+        self.assertEqual(self.run_cli("learn", "--topic", "CogSci", "--title", "Chunking")[0], 0)
+
+        rc, st_c = self.run_cli("status", "--topic", "C")
+        self.assertEqual(rc, 0)
+        self.assertEqual([c["topic"] for c in st_c["topic_concepts"]], ["C"])
+
+        # Similar slug warning on fragmented topic name ('C-Plus-Plus' vs 'C++').
+        rc, frag = self.run_cli("learn", "--topic", "c-plus-plus", "--title", "RAII")
+        self.assertEqual(rc, 0)
+        self.assertIn("Similar existing topic", frag.get("notice", ""))
+
+        # Custom --store must NOT auto-import a sibling study.db on read-only status.
+        custom_dir = Path(self.tmp.name) / "custom"
+        custom_dir.mkdir()
+        fake_db = custom_dir / "study.db"
+        conn = sqlite3.connect(str(fake_db))
+        conn.execute("CREATE TABLE concepts (id TEXT, topic TEXT, name TEXT, suspended INT, created_at TEXT)")
+        conn.execute("CREATE TABLE events (id TEXT, concept_id TEXT, event_type TEXT, created_at TEXT, summary TEXT, evidence TEXT, next_step TEXT, payload_json TEXT)")
+        conn.execute("CREATE TABLE preferences (id TEXT, topic_norm TEXT, value TEXT, created_at TEXT)")
+        conn.execute("CREATE TABLE misconceptions (id TEXT, concept_id TEXT, text TEXT, active INT, created_at TEXT)")
+        conn.execute("INSERT INTO concepts VALUES ('x1', 'Legacy', 'Old', 0, '2026-12-01T10:00:00Z')")
+        conn.commit()
+        conn.close()
+        custom_store = custom_dir / "events.jsonl"
+        buf = StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = study.main(["--store", str(custom_store), "--json", "status"])
+        self.assertEqual(rc, 0)
+        self.assertFalse(custom_store.exists())
+
+    def test_doc_code_alignment_and_zero_em_dashes(self) -> None:
+        skill_root = Path(__file__).resolve().parent.parent
+        skill_md = (skill_root / "SKILL.md").read_text(encoding="utf-8")
+        openai_yaml = (skill_root / "agents" / "openai.yaml").read_text(encoding="utf-8")
+
+        self.assertNotIn("\u2014", skill_md)
+        self.assertNotIn("\u2014", openai_yaml)
+
+        # Codex openai.yaml constraint: 25 <= len(short_description) <= 64.
+        m = study.re.search(r'short_description:\s*"([^"]+)"', openai_yaml)
+        self.assertIsNotNone(m)
+        self.assertGreaterEqual(len(m.group(1)), 25)
+        self.assertLessEqual(len(m.group(1)), 64)
+
+        parser = study.build_parser()
+        subparsers_action = next(a for a in parser._actions if isinstance(a, study.argparse._SubParsersAction))
+        valid_cmds = set(subparsers_action.choices.keys())
+        for expected_cmd in ("status", "find", "learn", "review", "topic", "pref", "retract", "import"):
+            self.assertIn(expected_cmd, valid_cmds)
+            self.assertIn(f"`{expected_cmd}", skill_md)
+
+        for band in study.BANDS:
+            self.assertIn(f"`{band}`", skill_md)
+
+        # Human formatter emits zero em dashes.
+        self.assertEqual(self.run_cli("learn", "--topic", "ML", "--title", "Softmax")[0], 0)
+        buf = StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = study.main(["--store", str(self.store), "--human", "status"])
+        self.assertEqual(rc, 0)
+        self.assertNotIn("\u2014", buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
