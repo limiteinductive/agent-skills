@@ -1,0 +1,23 @@
+{
+  "tags": [
+    "backprop",
+    "shared weights"
+  ],
+  "resources": [
+    {
+      "type": "html",
+      "author": "tutor",
+      "side": "back",
+      "title": "Two paths can cancel",
+      "alt": "Equal and opposite gradient contributions cancel.",
+      "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Two paths can cancel</title>\n<style>\n  :root { color-scheme: light dark; }\n  body { margin: 0; color: var(--foreground, CanvasText); font-family: var(--font-sans, system-ui); }\n  svg { display: block; width: 100%; max-width: 500px; margin: auto; }\n  path, circle { stroke: currentColor; stroke-width: 2; fill: none; }\n  text { fill: currentColor; font-size: 16px; text-anchor: middle; }\n  .accent { color: var(--chart-1, #19868d); font-weight: 700; }\n</style>\n</head>\n<body>\n<svg viewBox=\"0 0 380 154\" role=\"img\" aria-label=\"Two paths from the same weight contribute plus three and minus three. The total gradient is zero.\">\n  <defs>\n    <marker id=\"tip\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto-start-reverse\">\n      <polygon points=\"0,0 10,5 0,10\" fill=\"currentColor\"/>\n    </marker>\n  </defs>\n  <text x=\"41\" y=\"82\">Weight</text>\n  <g marker-end=\"url(#tip)\">\n    <path d=\"M 78 77 L 123 34 H 211 L 257 66\"/>\n    <path d=\"M 78 77 L 123 120 H 211 L 257 88\"/>\n  </g>\n  <text x=\"165\" y=\"25\">+3</text>\n  <text x=\"165\" y=\"141\">−3</text>\n  <circle cx=\"273\" cy=\"77\" r=\"17\"/>\n  <text x=\"273\" y=\"82\">Σ</text>\n  <path d=\"M 290 77 H 322\" marker-end=\"url(#tip)\"/>\n  <g class=\"accent\">\n    <text x=\"345\" y=\"85\" style=\"font-size:26px\">0</text>\n  </g>\n  <text x=\"343\" y=\"107\" style=\"font-size:13px\">gradient</text>\n</svg>\n</body>\n</html>\n"
+    },
+    {
+      "type": "link",
+      "author": "tutor",
+      "title": "PyTorch autograd mechanics",
+      "url": "https://docs.pytorch.org/docs/stable/notes/autograd.html",
+      "side": "back"
+    }
+  ]
+}

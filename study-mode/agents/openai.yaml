@@ -1,4 +1,4 @@
 interface:
   display_name: "Study Mode"
-  short_description: "Adaptive Socratic sprints and FSRS-7 spaced mastery"
-  default_prompt: "Use $study-mode to teach or quiz me adaptively (ephemeral one-shot Socratic sprint by default for new topics, or long-term FSRS-7 spaced mastery over my active learning goals)."
+  short_description: "Practice to level 5 and maintain each skill with spaced review"
+  default_prompt: "Use $study-mode to teach me one question at a time. Pick up from my saved progress if available."

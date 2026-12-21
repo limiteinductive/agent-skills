@@ -80,7 +80,7 @@ class TestStudyMode(unittest.TestCase):
 
     def test_torn_trailing_record_does_not_swallow_next_write(self) -> None:
         self.store.write_bytes(b'{"eid":"broken","ts":"2026-12-13T10:00:00Z"')  # No trailing newline, malformed
-        rc, res = self.run_cli("learn", "--topic", "ML", "--title", "FlashAttention", "--summary", "IO-aware attention")
+        rc, res = self.run_cli("learn", "--legacy-create", "--topic", "ML", "--title", "FlashAttention", "--summary", "IO-aware attention")
         self.assertEqual(rc, 0)
         cid = res["concept"]["id"]
         rc, found = self.run_cli("find", cid)
@@ -88,17 +88,17 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(found["concept"]["title"], "FlashAttention")
 
     def test_idempotency_conflicts_retract_and_review_retry(self) -> None:
-        rc, res = self.run_cli("learn", "--topic", "ML", "--title", "Softmax temperature", "--summary", "Scaling logits", "--eid", "k1")
+        rc, res = self.run_cli("learn", "--legacy-create", "--topic", "ML", "--title", "Softmax temperature", "--summary", "Scaling logits", "--eid", "k1")
         self.assertEqual(rc, 0)
         cid = res["concept"]["id"]
 
         # Exact retry with same eid -> deduplicated=True.
-        rc, res2 = self.run_cli("learn", "--topic", "ML", "--title", "Softmax temperature", "--summary", "Scaling logits", "--eid", "k1")
+        rc, res2 = self.run_cli("learn", "--legacy-create", "--topic", "ML", "--title", "Softmax temperature", "--summary", "Scaling logits", "--eid", "k1")
         self.assertEqual(rc, 0)
         self.assertTrue(res2["deduplicated"])
 
         # Reusing same eid with different payload -> EID_CONFLICT (exit 3).
-        rc, conflict = self.run_cli("learn", "--topic", "History", "--title", "Rome", "--summary", "Other", "--eid", "k1")
+        rc, conflict = self.run_cli("learn", "--legacy-create", "--topic", "History", "--title", "Rome", "--summary", "Other", "--eid", "k1")
         self.assertEqual(rc, 3)
         self.assertEqual(conflict["error"]["code"], "EID_CONFLICT")
 
@@ -135,7 +135,7 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(found["concept"]["review_count"], 4)
 
     def test_guardrails_misconceptions_prefix_slug_and_retention(self) -> None:
-        rc, res = self.run_cli("learn", "--topic", "ML", "--title", "KV Cache", "--misconception", "caches gradients")
+        rc, res = self.run_cli("learn", "--legacy-create", "--topic", "ML", "--title", "KV Cache", "--misconception", "caches gradients")
         self.assertEqual(rc, 0)
         cid = res["concept"]["id"]
 
@@ -151,7 +151,7 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(rc, 3)
 
         # Updating --slug to collide with another active concept must fail with CONCEPT_EXISTS.
-        rc, res_b = self.run_cli("learn", "--topic", "ML", "--title", "Flash Decoding")
+        rc, res_b = self.run_cli("learn", "--legacy-create", "--topic", "ML", "--title", "Flash Decoding")
         self.assertEqual(rc, 0)
         cid_b = res_b["concept"]["id"]
         rc, dup_slug = self.run_cli("learn", "--id", cid_b, "--slug", res["concept"]["slug"])
@@ -173,8 +173,8 @@ class TestStudyMode(unittest.TestCase):
         t2 = datetime(2026, 12, 2, 0, 0, 1, tzinfo=timezone.utc)
         events = [
             {"eid": "e1", "ts": study.fmt_ts(t1 - timedelta(minutes=5)), "op": "concept.learn", "cid": "c1", "topic": "ML", "title": "Attention"},
-            {"eid": "e2", "ts": study.fmt_ts(t1), "op": "concept.review", "cid": "c1", "grade": "easy", "depth": "transfer", "hints": 0, "told": False},
-            {"eid": "e3", "ts": study.fmt_ts(t2), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "application", "hints": 0, "told": False},
+            {"eid": "e2", "ts": study.fmt_ts(t1), "op": "concept.review", "cid": "c1", "grade": "easy", "depth": "transfer", "hints": 0, "told": False, "prompt": "What changes under masking?"},
+            {"eid": "e3", "ts": study.fmt_ts(t2), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "application", "hints": 0, "told": False, "prompt": "What if all scores tie?"},
         ]
         s_short = study.fold_events(events)
         self.assertEqual(s_short.concepts["c1"].stage, "practiced")
@@ -189,6 +189,7 @@ class TestStudyMode(unittest.TestCase):
             "depth": "application",
             "hints": 0,
             "told": False,
+            "prompt": "How does scaling affect weights?",
         })
         s_ok = study.fold_events(events)
         self.assertEqual(s_ok.concepts["c1"].stage, "mastered")
@@ -233,9 +234,9 @@ class TestStudyMode(unittest.TestCase):
         self.assertAlmostEqual(pref_back["desired_retention"], 0.80, places=2)
 
         # 3. Updating --topic on existing concept succeeds, and cross-concept --eid is rejected.
-        rc, ca = self.run_cli("learn", "--topic", "ML", "--title", "Attention", "--eid", "c_a")
+        rc, ca = self.run_cli("learn", "--legacy-create", "--topic", "ML", "--title", "Attention", "--eid", "c_a")
         self.assertEqual(rc, 0)
-        rc, cb = self.run_cli("learn", "--topic", "CogSci", "--title", "Attention", "--eid", "c_b")
+        rc, cb = self.run_cli("learn", "--legacy-create", "--topic", "CogSci", "--title", "Attention", "--eid", "c_b")
         self.assertEqual(rc, 0)
         cid_a, cid_b = ca["concept"]["id"], cb["concept"]["id"]
 
@@ -260,15 +261,15 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(rc, 3)
         self.assertEqual(bad_rt["error"]["code"], "RETRACT_CONFLICT")
 
-        # 5. Torn valid-JSON tail without newline is truncated, never resurrected on next write.
+        # 5. A complete JSON record survives a missing final newline.
         self.store.write_bytes(b'{"eid":"ghost","ts":"2026-12-13T10:00:00Z","op":"concept.learn","cid":"c_g","topic":"T","title":"Ghost"}')
-        rc, fresh = self.run_cli("learn", "--topic", "T", "--title", "Real")
+        rc, fresh = self.run_cli("learn", "--legacy-create", "--topic", "T", "--title", "Real")
         self.assertEqual(rc, 0)
         rc, st = self.run_cli("status")
         self.assertEqual(rc, 0)
         titles = [c["title"] for c in st["untested"]]
         self.assertIn("Real", titles)
-        self.assertNotIn("Ghost", titles)
+        self.assertIn("Ghost", titles)
 
     def test_r4_sqlite_protection_retract_rename_stacking_and_archive_replace(self) -> None:
         # 1. Refusing SQLite samefile and SQLite header protection.
@@ -290,12 +291,12 @@ class TestStudyMode(unittest.TestCase):
 
         buf = StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = study.main(["--store", str(db_path), "--json", "learn", "--topic", "T", "--title", "X"])
+            rc = study.main(["--store", str(db_path), "--json", "learn", "--legacy-create", "--topic", "T", "--title", "X"])
         self.assertEqual(rc, 4)
         self.assertEqual(db_path.stat().st_size, orig_size)
 
         # 2. Create -> review -> rename -> retract creation must fail with RETRACT_CONFLICT.
-        rc, c1 = self.run_cli("learn", "--topic", "ML", "--title", "LayerNorm", "--eid", "ln_create")
+        rc, c1 = self.run_cli("learn", "--legacy-create", "--topic", "ML", "--title", "LayerNorm", "--eid", "ln_create")
         self.assertEqual(rc, 0)
         cid = c1["concept"]["id"]
         rc, rev = self.run_cli("review", "--id", cid, "--grade", "good", "--depth", "recall", "--evidence", "ok", "--eid", "ln_rev")
@@ -314,11 +315,11 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(rt2["error"]["code"], "RETRACT_CONFLICT")
 
         # 4. Archive-and-replace allows updating the active replacement by slug without AMBIGUOUS_CONCEPT.
-        rc, old = self.run_cli("learn", "--topic", "Systems", "--title", "WAL")
+        rc, old = self.run_cli("learn", "--legacy-create", "--topic", "Systems", "--title", "WAL")
         self.assertEqual(rc, 0)
         slug = old["concept"]["slug"]
         self.assertEqual(self.run_cli("learn", "--id", old["concept"]["id"], "--archive")[0], 0)
-        rc, new = self.run_cli("learn", "--topic", "Systems", "--title", "WAL")
+        rc, new = self.run_cli("learn", "--legacy-create", "--topic", "Systems", "--title", "WAL")
         self.assertEqual(rc, 0)
         rc, upd = self.run_cli("learn", "--id", slug, "--summary", "Write-ahead logging")
         self.assertEqual(rc, 0)
@@ -338,7 +339,7 @@ class TestStudyMode(unittest.TestCase):
         conn.commit()
         conn.close()
         # Pre-seed an existing store with Math/A/B before importing!
-        self.assertEqual(self.run_cli("learn", "--topic", "Math", "--title", "A/B")[0], 0)
+        self.assertEqual(self.run_cli("learn", "--legacy-create", "--topic", "Math", "--title", "A/B")[0], 0)
         rc, _ = self.run_cli("import", "--from", str(db_path))
         self.assertEqual(rc, 0)
         rc, st = self.run_cli("status", "--due-limit", "10")
@@ -346,7 +347,7 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(len(set(slugs)), 4)
 
         # 2. Nested undo that would leave duplicate active retractions targeting the same event is rejected.
-        rc, c = self.run_cli("learn", "--topic", "ML", "--title", "NestedUndo")
+        rc, c = self.run_cli("learn", "--legacy-create", "--topic", "ML", "--title", "NestedUndo")
         cid = c["concept"]["id"]
         rc, rev = self.run_cli("review", "--id", cid, "--grade", "good", "--depth", "recall", "--evidence", "ok", "--eid", "rv0")
         rc, r1 = self.run_cli("retract", "--event-id", "rv0", "--reason", "r1", "--yes", "--eid", "r1")
@@ -405,18 +406,18 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(study.fold_events(events).concepts["c1"].band, "untested")
 
         # One unassisted application pass -> working (needs >=2 passes for solid).
-        events.append({"eid": "e1", "ts": study.fmt_ts(t0 + timedelta(minutes=5)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "application", "hints": 0, "told": False})
+        events.append({"eid": "e1", "ts": study.fmt_ts(t0 + timedelta(minutes=5)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "application", "hints": 0, "told": False, "prompt": "Rotate this query."})
         self.assertEqual(study.fold_events(events).concepts["c1"].band, "working")
 
         # Second unassisted pass (same day, explanation) -> solid (not yet mastered, <24h).
-        events.append({"eid": "e2", "ts": study.fmt_ts(t0 + timedelta(minutes=20)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "explanation", "hints": 0, "told": False})
+        events.append({"eid": "e2", "ts": study.fmt_ts(t0 + timedelta(minutes=20)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "explanation", "hints": 0, "told": False, "prompt": "Why use rotations?"})
         st_solid = study.fold_events(events).concepts["c1"]
         self.assertEqual(st_solid.band, "solid")
         self.assertEqual(st_solid.stage, "practiced")
 
         # Build high stability across spaced days -> mastered (high enough that post-lapse S stays >= 7d).
         for idx, days in enumerate((2, 10, 35, 90), start=3):
-            events.append({"eid": f"e{idx}", "ts": study.fmt_ts(t0 + timedelta(days=days)), "op": "concept.review", "cid": "c1", "grade": "easy", "depth": "transfer", "hints": 0, "told": False})
+            events.append({"eid": f"e{idx}", "ts": study.fmt_ts(t0 + timedelta(days=days)), "op": "concept.review", "cid": "c1", "grade": "easy", "depth": "transfer", "hints": 0, "told": False, "prompt": f"Predict the score at offset {days}."})
         c_mast = study.fold_events(events).concepts["c1"]
         self.assertEqual(c_mast.stage, "mastered")
         self.assertEqual(c_mast.band, "mastered")
@@ -437,14 +438,14 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(c_hint.band, "working")
 
         # Same-session unassisted high-depth retest (5 min after lapse/hint) must NOT jump straight to mastered!
-        events.append({"eid": "e_recov1", "ts": study.fmt_ts(t0 + timedelta(days=151, minutes=5)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "application", "hints": 0, "told": False})
+        events.append({"eid": "e_recov1", "ts": study.fmt_ts(t0 + timedelta(days=151, minutes=5)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "application", "hints": 0, "told": False, "prompt": "Rotate this query."})
         c_recov1 = study.fold_events(events).concepts["c1"]
         self.assertEqual(c_recov1.stage, "practiced")
         self.assertEqual(c_recov1.band, "working")
         self.assertEqual(c_recov1.post_lapse_high_depth_passes, 1)
 
         # Second unassisted high-depth pass >= 24h after first post-lapse pass restores mastered.
-        events.append({"eid": "e_recov2", "ts": study.fmt_ts(t0 + timedelta(days=152, hours=2)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "transfer", "hints": 0, "told": False})
+        events.append({"eid": "e_recov2", "ts": study.fmt_ts(t0 + timedelta(days=152, hours=2)), "op": "concept.review", "cid": "c1", "grade": "good", "depth": "transfer", "hints": 0, "told": False, "prompt": "Predict the score at offset 3."})
         c_recov2 = study.fold_events(events).concepts["c1"]
         self.assertEqual(c_recov2.stage, "mastered")
         self.assertEqual(c_recov2.band, "mastered")
@@ -514,7 +515,7 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(tp_err["error"]["code"], "TOPIC_NOT_FOUND")
 
         # Creating a new concept in paused topic fails closed with TOPIC_PAUSED; --activate-topic activates and creates.
-        rc, bad_learn = self.run_cli("learn", "--topic", "HTML", "--title", "Roles")
+        rc, bad_learn = self.run_cli("learn", "--legacy-create", "--topic", "HTML", "--title", "Roles")
         self.assertEqual(rc, 3)
         self.assertEqual(bad_learn["error"]["code"], "TOPIC_PAUSED")
 
@@ -535,7 +536,7 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(res_ml["resumed_due_backlog"]["ML"], 1)
 
         # --activate-topic on learn reactivates paused HTML atomically, preserves casing, and retracts cleanly!
-        rc, ok_learn = self.run_cli("learn", "--topic", "html", "--title", "Roles", "--activate-topic", "--eid", "act_html_1")
+        rc, ok_learn = self.run_cli("learn", "--legacy-create", "--topic", "html", "--title", "Roles", "--activate-topic", "--eid", "act_html_1")
         self.assertEqual(rc, 0)
         self.assertEqual(ok_learn["concept"]["topic_state"], "active")
         # Retracting that single learn event restores HTML back to paused!
@@ -547,12 +548,12 @@ class TestStudyMode(unittest.TestCase):
 
     def test_r2_fixes_archived_learn_id_resolve_human_and_empty_topic_status(self) -> None:
         # 1. Archived topic blocks in-place learn --id updates, honors --activate-topic, and does not collide in resolve/find.
-        rc, c_old = self.run_cli("learn", "--topic", "OldML", "--title", "Attention")
+        rc, c_old = self.run_cli("learn", "--legacy-create", "--topic", "OldML", "--title", "Attention")
         self.assertEqual(rc, 0)
         cid_old = c_old["concept"]["id"]
-        rc, c_uniq = self.run_cli("learn", "--topic", "OldML", "--title", "UniqueLegacy")
+        rc, c_uniq = self.run_cli("learn", "--legacy-create", "--topic", "OldML", "--title", "UniqueLegacy")
         self.assertEqual(rc, 0)
-        rc, c_new = self.run_cli("learn", "--topic", "Transformers", "--title", "Attention")
+        rc, c_new = self.run_cli("learn", "--legacy-create", "--topic", "Transformers", "--title", "Attention")
         self.assertEqual(rc, 0)
         self.assertEqual(self.run_cli("topic", "OldML", "--archive")[0], 0)
 
@@ -587,7 +588,7 @@ class TestStudyMode(unittest.TestCase):
 
         # 2. Empty exact topic 'Rust' does NOT leak concepts from 'Rust Async' in status --topic.
         self.assertEqual(self.run_cli("topic", "Rust", "--focus")[0], 0)
-        self.assertEqual(self.run_cli("learn", "--topic", "Rust Async", "--title", "Pin")[0], 0)
+        self.assertEqual(self.run_cli("learn", "--legacy-create", "--topic", "Rust Async", "--title", "Pin")[0], 0)
         rc, st_rust = self.run_cli("status", "--topic", "Rust")
         self.assertEqual(rc, 0)
         self.assertEqual([t["topic"] for t in st_rust["matched_topics"]], ["Rust"])
@@ -635,16 +636,16 @@ class TestStudyMode(unittest.TestCase):
         self.assertEqual(bad_pref["error"]["code"], "INVALID_ARG")
 
     def test_exact_topic_filter_and_custom_store_no_auto_import(self) -> None:
-        self.assertEqual(self.run_cli("learn", "--topic", "C", "--title", "Pointers")[0], 0)
-        self.assertEqual(self.run_cli("learn", "--topic", "C++", "--title", "Templates")[0], 0)
-        self.assertEqual(self.run_cli("learn", "--topic", "CogSci", "--title", "Chunking")[0], 0)
+        self.assertEqual(self.run_cli("learn", "--legacy-create", "--topic", "C", "--title", "Pointers")[0], 0)
+        self.assertEqual(self.run_cli("learn", "--legacy-create", "--topic", "C++", "--title", "Templates")[0], 0)
+        self.assertEqual(self.run_cli("learn", "--legacy-create", "--topic", "CogSci", "--title", "Chunking")[0], 0)
 
         rc, st_c = self.run_cli("status", "--topic", "C")
         self.assertEqual(rc, 0)
         self.assertEqual([c["topic"] for c in st_c["topic_concepts"]], ["C"])
 
         # Similar slug warning on fragmented topic name ('C-Plus-Plus' vs 'C++').
-        rc, frag = self.run_cli("learn", "--topic", "c-plus-plus", "--title", "RAII")
+        rc, frag = self.run_cli("learn", "--legacy-create", "--topic", "c-plus-plus", "--title", "RAII")
         self.assertEqual(rc, 0)
         self.assertIn("Similar existing topic", frag.get("notice", ""))
 
@@ -670,6 +671,9 @@ class TestStudyMode(unittest.TestCase):
     def test_doc_code_alignment_and_zero_em_dashes(self) -> None:
         skill_root = Path(__file__).resolve().parent.parent
         skill_md = (skill_root / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("](references/recall.md)", skill_md)
+        recall_md = (skill_root / "references/recall.md").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", recall_md)
         openai_yaml = (skill_root / "agents" / "openai.yaml").read_text(encoding="utf-8")
 
         self.assertNotIn("\u2014", skill_md)
@@ -684,15 +688,22 @@ class TestStudyMode(unittest.TestCase):
         parser = study.build_parser()
         subparsers_action = next(a for a in parser._actions if isinstance(a, study.argparse._SubParsersAction))
         valid_cmds = set(subparsers_action.choices.keys())
-        for expected_cmd in ("status", "find", "learn", "review", "topic", "pref", "retract", "import"):
+        for expected_cmd in ("status", "find", "learn", "enroll", "ask", "review", "topic", "pref", "retract", "import"):
             self.assertIn(expected_cmd, valid_cmds)
-            self.assertIn(f"`{expected_cmd}", skill_md)
+            self.assertIn(f"`{expected_cmd}", recall_md)
+
+        # Parse the examples as printed, replacing symbolic enum and number values only.
+        examples = study.re.findall(r"`((?:status|find|learn|enroll|ask|review|topic|pref|retract|import)(?: [^`]+)?)`", recall_md)
+        values = {"G": "good", "D": "application", "N": "1"}
+        for example in examples:
+            with self.subTest(example=example):
+                parser.parse_args([values.get(token, token) for token in study.shlex.split(example)])
 
         for band in study.BANDS:
-            self.assertIn(f"`{band}`", skill_md)
+            self.assertIn(f"`{band}`", recall_md)
 
         # Human formatter emits zero em dashes.
-        self.assertEqual(self.run_cli("learn", "--topic", "ML", "--title", "Softmax")[0], 0)
+        self.assertEqual(self.run_cli("learn", "--legacy-create", "--topic", "ML", "--title", "Softmax")[0], 0)
         buf = StringIO()
         with contextlib.redirect_stdout(buf):
             rc = study.main(["--store", str(self.store), "--human", "status"])

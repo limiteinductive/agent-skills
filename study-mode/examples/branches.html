@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two paths can cancel</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; color: var(--foreground, CanvasText); font-family: var(--font-sans, system-ui); }
+  svg { display: block; width: 100%; max-width: 500px; margin: auto; }
+  path, circle { stroke: currentColor; stroke-width: 2; fill: none; }
+  text { fill: currentColor; font-size: 16px; text-anchor: middle; }
+  .accent { color: var(--chart-1, #19868d); font-weight: 700; }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 380 154" role="img" aria-label="Two paths from the same weight contribute plus three and minus three. The total gradient is zero.">
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <polygon points="0,0 10,5 0,10" fill="currentColor"/>
+    </marker>
+  </defs>
+  <text x="41" y="82">Weight</text>
+  <g marker-end="url(#tip)">
+    <path d="M 78 77 L 123 34 H 211 L 257 66"/>
+    <path d="M 78 77 L 123 120 H 211 L 257 88"/>
+  </g>
+  <text x="165" y="25">+3</text>
+  <text x="165" y="141">−3</text>
+  <circle cx="273" cy="77" r="17"/>
+  <text x="273" y="82">Σ</text>
+  <path d="M 290 77 H 322" marker-end="url(#tip)"/>
+  <g class="accent">
+    <text x="345" y="85" style="font-size:26px">0</text>
+  </g>
+  <text x="343" y="107" style="font-size:13px">gradient</text>
+</svg>
+</body>
+</html>
