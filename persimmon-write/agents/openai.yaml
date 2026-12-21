@@ -1,0 +1,4 @@
+interface:
+  display_name: "Persimmon Write"
+  short_description: "Draft or reroll prose in your voice with 3 Persimmon takes and a local preference-backed voice profile"
+  default_prompt: "Use $persimmon-write to draft or reroll this prose in my voice with 3 humans& Persimmon takes and record my preference."

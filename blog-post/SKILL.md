@@ -53,7 +53,9 @@ For a structural rewrite, preserve the original and try a fresh draft from the e
 
 - Choose a title the piece earns. Put a live question, result, incident or puzzle on the first screen. Give the answer when you have it. Let the first paragraph sound like someone who was there.
 - Keep the author's shifts of register, funny specifics, doubts and pointed opinions where supported. A joke can be a whole sentence. Resist explaining it. Preserve an unusual good line even if another sentence must change to make it work. Don't manufacture eccentricity with lowercase, typos or profanity.
+- Separate dead filler (`in order to`, `it is worth noting`) from timing and attitude words (`immediately`, `right away`, `still`, `even then`) that carry comedic pacing or emotional momentum. When the author is a non-native English speaker (e.g., French calques like *"texted directly my friends"*), translate the phrasing into idiomatic English (*"immediately texted my friends"*) rather than stripping the emphasis.
 - Translate one abstraction into an action a reader can take. Motivate a term or equation before introducing it. Keep the detail needed to check the reasoning. Move optional derivations, alternative cases and logs behind clear links or disclosures.
+- State the problem, doubt, or bottleneck before presenting the fix, tool, or follow-up experiment. Never jump straight to the solution and force the reader to infer why it was needed.
 - Stop when the reader has the payoff. A concrete unresolved bet can carry the ending. Delete the recap if it merely congratulates the argument.
 
 ## 4. Check for lost substance
@@ -63,6 +65,8 @@ Compare the draft to the source lines side by side. Which edit made it sound mor
 Try saying each paragraph's point in one short sentence. If two claims need separate evidence, split them. If a term does no work, use the author's ordinary words. Keep a pause or a joke that earns its place. Do not optimize a prose score.
 
 For Markdown files run `uv run --script <SKILL_DIR>/scripts/check_post.py path/to/post.md`. Inspect flagged placeholders, local links and image descriptions. Check external destinations and site routes separately. For other formats use the native build or preview. Re-run relevant checks after edits.
+
+Run `python3 <SKILL_DIR>/scripts/check_ai_isms.py path/to/post.md` (also accepts `.html`, `.tex`, `.txt`). Fix every `error` (including all em dashes and curated LLM cliches); treat each `warn` as a prompt to re-read that sentence rather than a score to drive to zero. Wrap verbatim transcripts or quoted prompts in `class="verbatim"`, pass `--ignore-class NAME`, or use `<!-- ai-lint-ignore --> ... <!-- /ai-lint-ignore -->`; never rewrite a real quote to pass. Re-run after Stage 6 edits.
 
 ## 5. Check the actual reading surface
 
@@ -79,7 +83,7 @@ Before delivering a substantial piece use fresh read-only reviewers when availab
 
 After recording the first reactions to a long essay, compare one difficult passage with a strong piece of the same kind for the same audience (see `<SKILL_DIR>/references/exemplars.md` when available). Identify the specific example, transition or figure that makes the other piece easier to follow. Keep the author's own rhythm.
 
-One writer resolves confirmed issues. Reviewers point to problems, and the writer can reject a fix that erases the author's voice. Recheck changed passages and disputed claims. A memorable claim unsupported by the evidence is a failure. So is a perfectly accurate draft that discarded the author's reason for writing.
+One writer resolves confirmed issues. Reviewers point to problems, and the writer can reject a fix that erases the author's voice. When revising a personal essay in the author's voice, pair a read-only blind `$causal-read` reviewer (diagnosis only) with `$persimmon-write` passage rerolls from atomic facts rather than letting a critic or frontier model ghostwrite paragraphs. Recheck changed passages and disputed claims. A memorable claim unsupported by the evidence is a failure. So is a perfectly accurate draft that discarded the author's reason for writing.
 
 For a major revision, retest with a fresh reader who hasn't seen the brief or earlier feedback. If a check missed a real misunderstanding or raised a false alarm, note the passage and the smallest useful correction privately. Change reusable guidance only on request.
 
