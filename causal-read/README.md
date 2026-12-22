@@ -8,6 +8,8 @@ By the time you ask an LLM to review your draft, it has already read the ending.
 
 A short report built around the reader's chronological turning points: what they understood, where their guess changed, where they would stop, and the few fixes worth making.
 
+![Causal-read progressive chunk reveal example](assets/example.png)
+
 Sample excerpt from a Claude Opus 5.6 run on [evals/files/draft-a.md](evals/files/draft-a.md), a test-cache post that delays key definitions until the end (`fresh reader · software engineer · 11/11 chunks`):
 
 | Chunk | What the reader saw | What they thought at that moment |
