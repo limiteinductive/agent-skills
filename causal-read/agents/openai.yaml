@@ -1,0 +1,4 @@
+interface:
+  display_name: "Causal Read"
+  short_description: "Find where a first-time reader gets lost"
+  default_prompt: "Use $causal-read to read this draft as a first-time reader and show me where it loses them."
