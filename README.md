@@ -1,6 +1,6 @@
 # Agent skills
 
-Skills for writing, research and working with coding agents. They follow the open [Agent Skills](https://agentskills.io) format, so they work in Claude Code, Codex and other tools that support it.
+Skills for writing, research and working with coding agents. They follow the open [Agent Skills](https://agentskills.io) format for Claude Code, Codex and other compatible tools (skills that delegate to fresh subagents or run scripts depend on host support, with a labeled self-check fallback).
 
 ## causal-read
 
@@ -9,10 +9,10 @@ A review tells you what is wrong with your draft. [causal-read](causal-read/READ
 It gives the draft to a fresh agent one chunk at a time. The report says what the reader got wrong along the way, where they would have stopped, and the few fixes that matter most.
 
 ```bash
-npx skills add limiteinductive/agent-skills --skill causal-read
+npx skills add limiteinductive/causal-read
 ```
 
-See the [causal-read page](causal-read/README.md) for an example, how to use it, and what it doesn't do.
+See the [causal-read page](causal-read/README.md) (or the standalone [limiteinductive/causal-read](https://github.com/limiteinductive/causal-read) repo) for an example, how to use it, and what it doesn't do.
 
 ## Other skills
 
@@ -32,7 +32,7 @@ See the [causal-read page](causal-read/README.md) for an example, how to use it,
 | [research-paper](research-paper/SKILL.md) | Turn experiments into a LaTeX paper |
 | [study-mode](study-mode/SKILL.md) | Learn through practice and spaced review |
 | [theorize](theorize/SKILL.md) | Look for the principle behind a family of problems |
-| [x-reader](x-reader/SKILL.md) | Test an X post on simulated readers (needs causal-read) |
+| [x-reader](x-reader/SKILL.md) | Test an X post on simulated readers (needs causal-read; live runs need Persimmon API access) |
 | [xify](xify/SKILL.md) | Write or edit X posts |
 
 ## License

@@ -105,6 +105,13 @@ class Splitting(ChunkerTest):
         self.assertTrue(all(chunk.words <= 50 for chunk in chunks))
         self.assertEqual(sum(chunk.words for chunk in chunks), 182)
 
+    def test_consecutive_headings_respect_the_limit(self) -> None:
+        text = "".join(f"## Heading {i}\n\n" for i in range(30)) + "Final sentence.\n"
+        chunks = self.chunks("a.md", text, max_words=50)
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(chunk.words <= 50 for chunk in chunks), [c.words for c in chunks])
+        self.assertEqual(chunks[0].label, "Heading 0")
+
     def test_text_without_spaces_is_chunked(self) -> None:
         chunks = self.chunks("a.md", "これは長い文章です。" * 200)
         self.assertGreater(len(chunks), 1)
@@ -157,15 +164,39 @@ class Markdown(ChunkerTest):
             self.assertNotIn("notes", header)
 
     def test_real_frontmatter_is_recognized(self) -> None:
-        for meta in ("---\ntitle: A\ntags:\n  - x\n- y\n\n# note\nsummary: >\n  SPOILER\n---\n", '+++\ntitle = "A"\n[extra]\nx = 1\n+++\n'):
+        for meta in (
+            "---\ntitle: A\ntags:\n  - x\n- y\n\n# note\nsummary: >\n  SPOILER\n---\n",
+            "---\n# leading comment\n\ntitle: A\ndescription: SPOILER\n---\n",
+            "---\n\ntitle: A\ndescription: SPOILER\n---\n",
+            '+++\ntitle = "A"\n[extra]\nx = 1\n+++\n',
+        ):
             _, text = self.read(self.write("a.md", meta + "Body.\n"))
-            self.assertEqual(text, "# A\n\nBody.")
+            self.assertEqual(text, "# A\n\nBody.", meta)
 
     def test_mdx_code_is_left_out(self) -> None:
-        text = 'import X from "x"\nexport const answer = "Butler"\n\n# Who?\n\nGuess. {/* Butler */}\n\nimports are fun\n'
+        text = (
+            'import X from "x"\nexport const answer = "Butler"\n\n# Who?\n\n'
+            "Guess. {/* Butler */}\n\nimports are fun\n\n"
+            "export-only mode is faster.\n\nimport the backup into the new cluster.\n"
+        )
         (chunk,) = self.chunks("a.mdx", text)
         self.assertNotIn("Butler", chunk.text)
         self.assertIn("imports are fun", chunk.text)
+        self.assertIn("export-only mode is faster.", chunk.text)
+        self.assertIn("import the backup into the new cluster.", chunk.text)
+
+    def test_jsx_comment_and_indented_code_kept_in_plain_markdown(self) -> None:
+        text = "# Intro\n\nJSX syntax: {/* kept in md */}\n\n    <!-- kept in indented code -->\n    x = 1\n"
+        (chunk,) = self.chunks("a.md", text)
+        self.assertIn("{/* kept in md */}", chunk.text)
+        self.assertIn("<!-- kept in indented code -->", chunk.text)
+
+    def test_frontmatter_title_not_duplicated_after_comment_and_empty_block_scalars_ignored(self) -> None:
+        _, text = self.read(self.write("a.md", "---\ntitle: My Title\n---\n\n<!-- note -->\n\n# My Title\n\nBody.\n"))
+        self.assertEqual(text, "# My Title\n\nBody.")
+        for scalar in ("|", ">"):
+            _, text = self.read(self.write("b.md", f"---\ntitle: {scalar}\nauthor: A\n---\n\nBody.\n"))
+            self.assertEqual(text, "Body.", scalar)
 
     def test_mdx_code_with_blank_lines_is_left_out(self) -> None:
         cases = (
@@ -310,10 +341,27 @@ class Latex(ChunkerTest):
             "Hi. \\begin{comment} SPOILER\nSPOILER\n\\end{comment}\nBye.\n": "Hi. \nBye.",
             "\\begin{lstlisting}[language=C] % SPOILER\nx\n\\end{lstlisting}\n": "\\begin{lstlisting}[language=C] \nx\n\\end{lstlisting}",
             "\\iffalse\nSPOILER\n\\ifx\\a\\b SPOILER \\fi\nSPOILER\n\\fi\nHi $a \\iff b$.\n": "Hi $a \\iff b$.",
+            "\\iffalse SPOILER \\else Visible.\\fi\n": "Visible.",
+            "\\iffalse A \\fi Show \\iffalse B \\fi End.\n": "Show  End.",
+            "\\documentclass{article}\n\\iffalse\n\\begin{document}\nFAKE\n\\end{document}\n\\fi\n\\begin{document}\nREAL\n\\end{document}\n": "REAL",
+            "\\documentclass{article}\n\\begin{comment}\n\\begin{document}\nFAKE\n\\end{document}\n\\end{comment}\n\\begin{document}\nREAL\n\\end{document}\n": "REAL",
         }
         for text, shown in cases.items():
             header, got = self.read(self.write("a.tex", text))
-            self.assertEqual((got, len(header["notes"])), (shown, 1))
+            self.assertEqual((got.strip(), len(header["notes"])), (shown, 1), text)
+
+    def test_escaped_backslash_before_brace_and_nested_subimport(self) -> None:
+        text = "\\begin{document}\n\\section{Line\\\\}\nBody.\n\\end{document}\n"
+        (chunk,) = self.chunks("a.tex", text)
+        self.assertEqual(chunk.label, "Line\\\\")
+        self.assertIn("\nBody.", chunk.text)
+
+        self.write("sub/shared.tex", "ROOT_WRONG\n")
+        self.write("chapters/sub/shared.tex", "LOCAL_RIGHT\n")
+        self.write("chapters/ch1.tex", "\\subimport{sub}{shared}\n")
+        main = self.write("main.tex", "\\begin{document}\n\\subimport{chapters}{ch1}\n\\end{document}\n")
+        _, chunks, _ = cc.load_chunks(main)
+        self.assertEqual(chunks[0].text.strip(), "LOCAL_RIGHT")
 
 
 class Diffs(ChunkerTest):
@@ -336,8 +384,12 @@ class Diffs(ChunkerTest):
     def test_labels_for_deleted_and_quoted_files(self) -> None:
         plain = "--- a/old.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"
         quoted = 'diff --git "a/my dir/f.py" "b/my dir/f.py"\n@@ -1 +1 @@\n--- sql comment\n+++ x\n@@ -9 +9 @@\n-a\n'
+        renamed = "diff --git a/old.py b/new.py\nrename from old.py\nrename to new.py\n"
+        hunk_like = "--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,3 @@\n--- fake old\n+++ fake new\n@@ -1 +1 @@\n-real\n+next\n"
         self.assertEqual([chunk.label for chunk in self.chunks("a.diff", plain)], ["old.py"])
         self.assertEqual([chunk.label for chunk in self.chunks("a.diff", quoted)], ["my dir/f.py"])
+        self.assertEqual([chunk.label for chunk in self.chunks("a.diff", renamed)], ["new.py"])
+        self.assertEqual([chunk.label for chunk in self.chunks("a.diff", hunk_like)], ["f.txt"])
         kind, chunks, _ = cc.load_chunks(self.write("a.txt", "commit 0123abcd\n\n    Fix it\n\n" + quoted))
         self.assertEqual((kind, [chunk.label for chunk in chunks]), ("diff", ["Commit message", "my dir/f.py"]))
 
@@ -361,6 +413,15 @@ class OtherFiles(ChunkerTest):
     def test_pdf_pages_flow_together(self) -> None:
         (chunk,) = self.pdf_chunks("One.\n", "Two.\n", "")
         self.assertEqual((chunk.label, chunk.text), ("Page 1", "One.\n\nTwo."))
+
+    def test_pdf_blank_middle_page_warns(self) -> None:
+        result = mock.Mock(returncode=0, stdout="One.\n\f\fThree.\n\f".encode(), stderr=b"")
+        with mock.patch.object(cc.shutil, "which", return_value="x"), mock.patch.object(
+            cc.subprocess, "run", return_value=result
+        ):
+            _, _, notes = cc.load_chunks(self.write("a.pdf", ""))
+        self.assertEqual(len(notes), 1)
+        self.assertIn("1 PDF page(s)", notes[0])
 
     def test_pdf_headings_stay_with_their_text(self) -> None:
         para = "word " * 299 + "end."
@@ -393,6 +454,7 @@ class ScriptInterface(ChunkerTest):
             "https://x.com/a 🙂\n#tag",
             "三つ目。最後。",
             "a literal <!-- comment --> tag",
+            f"data:image/png;base64,{'A' * 200}",
             "```\nan open fence",
             "last",
         ]
@@ -402,6 +464,7 @@ class ScriptInterface(ChunkerTest):
             data = json.loads(out)
             self.assertEqual((data["total_chunks"], data["text"]), (len(posts), "# Post\n" + post))
         self.assertEqual(self.error("chunk", path, "--index", 9), (2, "OUT_OF_RANGE"))
+        self.assertEqual(self.error("chunk", self.write("empty.md", "  \n"), "--index", 1), (4, "EMPTY"))
 
 
 if __name__ == "__main__":

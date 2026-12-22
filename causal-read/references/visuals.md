@@ -10,10 +10,10 @@ Write its words first: the headline, labels and numbers. Run the text version of
 
 **If you were asked to be the viewer, go to step 2.**
 
-Otherwise, copy the image to a new folder under a neutral name such as `image-1.png`, so the filename gives nothing away. Render it at the size people will see it, about 800 pixels wide for a phone. Then start a new subagent with no conversation history, not a fork, and send it this with absolute paths:
+Otherwise, copy the image to a new folder under a neutral name such as `image-1.png`, so the filename gives nothing away. Render it at the size people will see it (such as mobile width for a social card, or column width for a paper). Then start a new subagent with no conversation history, not a fork, and send it this with absolute paths:
 
 ```text
-You are the viewer for a cold look at IMAGE.
+You are a read-only viewer for a cold look at IMAGE.
 First read SKILL_DIR/references/visuals.md, then start at step 2. Look at no other files.
 Viewer: WHO THEY ARE AND WHERE THEY SEE THE IMAGE
 Your final message must be the full report from step 3.
@@ -29,7 +29,7 @@ Write these down before studying the details:
 - **What I look for next**, and whether it is where I expected.
 - **The claim**, in one sentence, from the image alone.
 
-Then look closely. For a diagram, follow one input all the way through. For a chart, read one data point aloud with its unit and baseline.
+Then look closely. For a diagram, follow one input all the way through. For a chart, read one data point aloud with its unit and baseline. If a claim compares two gaps or panels, check that both are directly visible.
 
 Friction is anything that makes the viewer decode or guess:
 
