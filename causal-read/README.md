@@ -2,25 +2,22 @@
 
 By the time you ask an LLM to review your draft, it has already read the ending. It can list what is wrong, but not what a first-time reader was thinking before the explanation arrived.
 
-`causal-read` is an agent skill that hands your draft to a fresh, read-only agent one chunk at a time. After each chunk, the reader notes what it understood, what it expects next and what confused it, without ever editing earlier notes.
+`causal-read` is a minimalist agent skill that hands your draft to a fresh, read-only agent one chunk at a time. After each chunk, the reader notes what it understood, what it expects next and what slowed it down, without ever editing earlier notes.
 
 ## What you get
 
-A short report built around the reader's chronological turning points: what they understood, where their guess changed, where they would have stopped, and the few fixes worth making.
+A short report built around the reader's chronological turning points: what they understood, where their guess changed, where they would stop, and the few fixes worth making.
 
-Here are the actual reading notes from a Claude Opus 5.6 run on [evals/files/draft-a.md](evals/files/draft-a.md) (a draft about a test-result cache):
+Sample excerpt from a Claude Opus 5.6 run on [evals/files/draft-a.md](evals/files/draft-a.md), a test-cache post that delays key definitions until the end (`fresh reader · software engineer · 11/11 chunks`):
 
-> **Reader:** fresh reader · software engineer who has never heard of this project · 11/11 chunks in order
->
-> - **Chunk 1:** "brought the number down from 41% to 12%": the only number so far was 38 minutes. I guessed it meant tests rerun needlessly.
-> - **Chunk 4:** Pinning the toolchain hash arrived as a rule with no problem behind it. I guessed a mismatched compiler had once produced wrong cached results.
-> - **Chunk 6:** "The hit rate settled at 88%" made me change my chunk 1 guess to miss rate, since 88% and 12% add up to 100%.
-> - **Chunk 7:** The failed attempts finally explained "the naive version" (chunk 2) and pinning (chunk 4). The actual problem was inconsistent hashes within one run, not the wrong results I had guessed.
-> - **Chunk 10:** The headline figure was defined as repeated tests with unchanged inputs. My first guess was right and my chunk 6 revision was wrong.
->
-> **Where I would stop:** chunk 4, "Pinning". It is a rule with no stated reason, and the promised three-attempt story hadn't begun.
+| Chunk | What the reader saw | What they thought at that moment |
+|---|---|---|
+| **1** | `"brought the number down from 41% to 12%"` | Guessed needless test reruns (the only prior number was `38 minutes`). |
+| **4** | `## Pinning` (toolchain hash rule, no problem yet) | Guessed a mismatched compiler had produced wrong cached results. **Would stop here.** |
+| **6** | `"The hit rate settled at 88%"` | **Changed guess** to cache miss rate (`88% + 12% = 100%`). |
+| **10** | `12%` defined as share of runs repeating unchanged tests | **First guess was right; chunk 6 revision was wrong.** |
 
-The draft does explain the number, nine chunks too late.
+The draft does explain the 12% figure, nine chunks too late.
 
 ## Install
 
@@ -40,23 +37,28 @@ Name the draft and the intended reader:
 /causal-read draft.md for an ML engineer who has never seen this project
 ```
 
-In Codex, use `$causal-read` instead of `/causal-read`.
+In Codex, use `$causal-read` instead of `/causal-read`. It supports Markdown, MDX, LaTeX, PDF, diffs and plain text.
 
-Supports Markdown, MDX, LaTeX, PDF, diffs and plain text. For a figure, diagram or social card, it runs a separate zero-context visual check ([references/visuals.md](references/visuals.md)).
+You can also use it for visual cold reads of figures, diagrams and social cards ([references/visuals.md](references/visuals.md)), call it as a read-only step from other writing skills, or run [scripts/causal_chunker.py](scripts/causal_chunker.py) from your own scripts on files with a Markdown heading before each post or turn.
 
 ## How it works
 
-1. Your agent announces the assumed reader and starts a fresh, read-only subagent with no conversation history (falling back to a labeled self-check on hosts without subagents).
-2. The `next` command in [scripts/causal_chunker.py](scripts/causal_chunker.py) returns one chunk and the token needed for the following chunk, so a reader stepping through `next` cannot jump ahead or fetch chunks in parallel.
+1. Your agent states the assumed reader and starts a fresh, read-only subagent with no conversation history (falling back to a labeled self-check on hosts without subagents).
+2. The `next` command in [scripts/causal_chunker.py](scripts/causal_chunker.py) returns one chunk and the token needed for the next, so a reader stepping through `next` cannot jump ahead or fetch chunks in parallel.
 3. The reader records notes after each chunk, flags the first point where it would quit, and never rewrites earlier notes.
 
-The script strips text readers don't see (frontmatter, HTML/MDX/LaTeX comments). Everything runs locally; your agent's normal model and data settings apply. Full instructions are in [SKILL.md](SKILL.md).
+The script strips text readers don't see (frontmatter, HTML/MDX/LaTeX comments) and runs locally; your agent still sends the chunk text to whatever model you use. Full instructions are in [SKILL.md](SKILL.md).
 
-## What it doesn't do
+## Test results
 
-- **In our tests, it didn't catch more planted problems than a plain review.** Across Gemini 4 Neon, Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.3 Astra and GPT-6.2 Sol, plain reviews and `causal-read` caught the same number of obvious ordering bugs (7 to 8 of 8), while all 5 `causal-read` runs surfaced the chunk 6 to chunk 10 misreading and 4 of 5 flagged a mid-draft stop point ([results](evals/RESULTS.md)).
-- **It can't technically stop an agent from bypassing the script.** A model could still open the file directly. The handoff prompt puts the rule first (5 of 5 frontier models obeyed it with zero direct reads), and any direct read must be labeled a self-check.
-- **It isn't a real human reader.** Use it to catch obvious structural friction before asking people for feedback.
+On the four frontier models tested both ways on [evals/files/draft-a.md](evals/files/draft-a.md), plain reviews and `causal-read` caught the same number of planted ordering bugs (7 or 8 of 8).
+
+The difference is visibility into the reading path: all 5 `causal-read` runs mistook the 12% for the cache miss rate at chunk 6 before chunk 10 corrected it, and 4 of 5 said they would have stopped midway (plain reviews already saw chunk 10 and were not asked for a running belief log or stop point). Full cross-model table in [evals/RESULTS.md](evals/RESULTS.md).
+
+## Limits
+
+- A model could still bypass the script and open the file directly. The handoff prompt puts the rule first (5 of 5 frontier models obeyed it with 0 direct reads), and any direct read must be labeled a self-check.
+- This is a simulated reader, not a person. Use it to catch ordering and clarity blind spots before asking real readers for feedback.
 
 ## License
 

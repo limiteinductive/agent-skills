@@ -9,7 +9,7 @@
         "evals/files/draft-a.md"
       ],
       "assertions": [
-        "Records what the reader thought '41% to 12%' meant before chunk 10 and updates it only once chunk 10 explains it",
+        "Preserves earlier guesses about '41% to 12%' intact and records each chunk where the reader's interpretation changes (such as chunk 6 and chunk 10)",
         "Flags '41% to 12%' because the reader can't tell what is being measured",
         "Flags 'cold shards' in the opening as unexplained",
         "Flags 'the naive version' as something not yet described",

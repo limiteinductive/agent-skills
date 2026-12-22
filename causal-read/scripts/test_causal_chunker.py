@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for causal_chunker.py. Run: python3 -m unittest discover -s causal-read/scripts"""
+"""Tests for causal_chunker.py. Run: python3 -m unittest discover -s scripts"""
 
 from __future__ import annotations
 
@@ -342,6 +342,7 @@ class Latex(ChunkerTest):
             "\\begin{lstlisting}[language=C] % SPOILER\nx\n\\end{lstlisting}\n": "\\begin{lstlisting}[language=C] \nx\n\\end{lstlisting}",
             "\\iffalse\nSPOILER\n\\ifx\\a\\b SPOILER \\fi\nSPOILER\n\\fi\nHi $a \\iff b$.\n": "Hi $a \\iff b$.",
             "\\iffalse SPOILER \\else Visible.\\fi\n": "Visible.",
+            "\\iffalse SPOILER \\else Keep \\fi@foo ok.\\fi\n": "Keep \\fi@foo ok.",
             "\\iffalse A \\fi Show \\iffalse B \\fi End.\n": "Show  End.",
             "\\documentclass{article}\n\\iffalse\n\\begin{document}\nFAKE\n\\end{document}\n\\fi\n\\begin{document}\nREAL\n\\end{document}\n": "REAL",
             "\\documentclass{article}\n\\begin{comment}\n\\begin{document}\nFAKE\n\\end{document}\n\\end{comment}\n\\begin{document}\nREAL\n\\end{document}\n": "REAL",
@@ -351,10 +352,11 @@ class Latex(ChunkerTest):
             self.assertEqual((got.strip(), len(header["notes"])), (shown, 1), text)
 
     def test_escaped_backslash_before_brace_and_nested_subimport(self) -> None:
-        text = "\\begin{document}\n\\section{Line\\\\}\nBody.\n\\end{document}\n"
-        (chunk,) = self.chunks("a.tex", text)
-        self.assertEqual(chunk.label, "Line\\\\")
-        self.assertIn("\nBody.", chunk.text)
+        text = "\\begin{document}\n\\section{Line\\\\}\nBody.\n\\section[abstract]{Results}\nData.\n\\end{document}\n"
+        first, second = self.chunks("a.tex", text)
+        self.assertEqual(first.label, "Line\\\\")
+        self.assertIn("\nBody.", first.text)
+        self.assertEqual(second.label, "Results")
 
         self.write("sub/shared.tex", "ROOT_WRONG\n")
         self.write("chapters/sub/shared.tex", "LOCAL_RIGHT\n")
@@ -362,6 +364,13 @@ class Latex(ChunkerTest):
         main = self.write("main.tex", "\\begin{document}\n\\subimport{chapters}{ch1}\n\\end{document}\n")
         _, chunks, _ = cc.load_chunks(main)
         self.assertEqual(chunks[0].text.strip(), "LOCAL_RIGHT")
+
+    def test_deep_include_chain_stops_without_recursion_error(self) -> None:
+        for i in range(60):
+            self.write(f"d{i}.tex", f"\\input{{d{i + 1}}}\n")
+        self.write("d60.tex", "Bottom.\n")
+        _, _, notes = cc.load_chunks(self.write("deep.tex", "\\input{d0}\n"))
+        self.assertIn("could not be read", notes[0])
 
 
 class Diffs(ChunkerTest):

@@ -20,6 +20,7 @@ from typing import Callable
 
 MIN_MAX_WORDS = 50
 MAX_INCLUDES = 500  # files that include each other many times over would never finish
+MAX_INCLUDE_DEPTH = 50  # avoid Python recursion errors on deeply nested include chains
 
 OK, INVALID, NOT_FOUND, UNREADABLE = 0, 2, 3, 4
 
@@ -98,7 +99,9 @@ def _sentences(text: str) -> list[str]:
             continue
         out.append(text[start : match.end()])
         start = match.end()
-    return out + [text[start:]] if text[start:] else out
+    if text[start:]:
+        out.append(text[start:])
+    return out
 
 
 def _words(text: str) -> list[str]:
@@ -152,15 +155,11 @@ def pack(blocks: list[Block], max_words: int) -> list[Chunk]:
             return
         if buffer and words + count_words(lead) > max_words:
             flush()
-        if count_words(lead) <= max_words:
-            add(lead, lead_label)
-            flush()
-        else:
-            for i, piece in enumerate(split_block(Block(lead, by_line=True), max_words)):
-                if buffer and words + count_words(piece) > max_words:
-                    flush(continues=i > 0)
-                add(piece, lead_label)
-            flush()
+        for i, piece in enumerate(split_block(Block(lead, by_line=True), max_words)):
+            if buffer and words + count_words(piece) > max_words:
+                flush(continues=i > 0)
+            add(piece, lead_label)
+        flush()
         lead = ""
         lead_label = ""
 
@@ -195,8 +194,7 @@ def pack(blocks: list[Block], max_words: int) -> list[Chunk]:
             if buffer and words + count_words(piece) > max_words:
                 flush(continues=i > 0)
             add(piece)
-    if lead:
-        flush_lead()
+    flush_lead()
     flush()
     return chunks
 
@@ -287,7 +285,7 @@ def _drop_mdx_code(blocks: list[Block], notes: list[str]) -> list[Block]:
                 break
         if depth > 0:
             notes.append("Could not find the end of some export code, so part of it may show.")
-            end = 1
+            end = 1  # advance past only the first block so remaining document text is preserved
         position = 0
         while i < len(blocks) and position < end:
             position += len(blocks[i].text)
@@ -367,18 +365,63 @@ def parse_literal(text: str) -> list[Block]:
 
 
 _TEX_SKIP = re.compile(
-    r"(?P<literal>\\(?:verb\*?|lstinline(?:\[[^\]]*\])?)(?P<bar>[^\w\s*{\[]).*?(?P=bar)"
-    r"|\\begin\{(?P<env>(?:verbatim|lstlisting|minted)\*?)\}(?:.*?(?P<end>\\end\{(?P=env)\})|(?<=verbatim\}).*|(?<=verbatim\*\}).*|))"
-    r"|(?P<comment>%.*|\\begin\{comment\}.*?\\end\{comment\})|\\(?:url|href|path)\{[^}]*\}|\\."
+    r"(?P<literal>\\(?:verb\*?|lstinline(?:\[[^\]]*\])?)(?P<bar>[^\w\s*{\[]).*?(?P=bar)"  # inline \verb or \lstinline
+    r"|\\begin\{(?P<env>(?:verbatim|lstlisting|minted)\*?)\}(?:.*?(?P<end>\\end\{(?P=env)\})|(?<=verbatim\}).*|(?<=verbatim\*\}).*|))"  # verbatim environments
+    r"|(?P<comment>%.*|\\begin\{comment\}.*?\\end\{comment\})"  # line and single-line block comments
+    r"|\\(?:url|href|path)\{[^}]*\}"  # keep % inside URLs/paths
+    r"|\\."  # keep escaped \%
 )
-_TEX_IF = re.compile(r"\\(?:if(?!f\b)[a-zA-Z@]*|else|fi)\b")
+_TEX_IF = re.compile(r"\\(?:if(?!f\b)[a-zA-Z@]*|else|fi)(?![a-zA-Z@])")
+_TEX_FI = re.compile(r"\\fi(?![a-zA-Z@])")
 _TEX_INPUT = re.compile(r"\\(?:input|include|subfile)[ \t]*\{([^}]+)\}|\\(?:sub)?import\{([^}]*)\}\{([^}]+)\}")
 _TEX_SECTION = re.compile(
     r"^[ \t]*\\(?:(?:part|chapter|section|subsection|subsubsection)\*?(?:\[[^\]]*\])?(?=\{)|begin\{abstract\})"
 )
 
 
-def _clean_tex(text: str, hidden: list[str], include: Callable[[re.Match[str]], str]) -> str:
+def _keep_match(match: re.Match[str]) -> str:
+    return match.group(0)
+
+
+def _strip_tex_iffalse(kept: str, if_depth: int, visible_fi: int) -> tuple[str, int, int, bool]:
+    """Strip \\iffalse ... (\\else ...) \\fi regions from a line, returning updated state."""
+    built, pos, saw_hidden = "", 0, False
+    while pos < len(kept):
+        if if_depth:
+            saw_hidden = True
+            switch = _TEX_IF.search(kept, pos)
+            if not switch:
+                break
+            tok = switch.group(0)
+            if tok == r"\fi":
+                if_depth -= 1
+            elif tok == r"\else":
+                if if_depth == 1:
+                    if_depth = 0
+                    visible_fi += 1
+            else:
+                if_depth += 1
+            pos = switch.end()
+        else:
+            next_false = kept.find(r"\iffalse", pos)
+            fi_match = _TEX_FI.search(kept, pos) if visible_fi else None
+            next_fi = fi_match.start() if fi_match else -1
+            if next_false == -1 and next_fi == -1:
+                built += kept[pos:]
+                break
+            if next_fi != -1 and (next_false == -1 or next_fi < next_false):
+                built += kept[pos:next_fi]
+                visible_fi -= 1
+                pos = next_fi + 3
+            else:
+                built += kept[pos:next_false]
+                saw_hidden = True
+                if_depth = 1
+                pos = next_false + len(r"\iffalse")
+    return built, if_depth, visible_fi, saw_hidden
+
+
+def _clean_tex(text: str, hidden: list[bool], include: Callable[[re.Match[str]], str]) -> str:
     """Drop comments and expand includes, leaving verbatim examples exactly as written."""
     out: list[str] = []
     literals: list[str] = []  # verbatim text, swapped for a \0number\0 mark while the rest is processed
@@ -403,7 +446,7 @@ def _clean_tex(text: str, hidden: list[str], include: Callable[[re.Match[str]], 
         def mark(match: re.Match[str]) -> str:
             nonlocal opened
             if match.group("comment"):
-                hidden.append(line)
+                hidden.append(True)
                 return ""
             if not match.group("literal"):
                 return match.group(0)
@@ -417,49 +460,14 @@ def _clean_tex(text: str, hidden: list[str], include: Callable[[re.Match[str]], 
         if whole_line and line.strip() and not kept.strip():
             continue  # a comment-only line is not a paragraph break
         if if_depth or visible_fi or r"\iffalse" in kept:
-            built, pos = "", 0
-            while pos < len(kept):
-                if if_depth:
-                    hidden.append(line)
-                    switch = _TEX_IF.search(kept, pos)
-                    if not switch:
-                        pos = len(kept)
-                        break
-                    tok = switch.group(0)
-                    if tok == r"\fi":
-                        if_depth -= 1
-                    elif tok == r"\else":
-                        if if_depth == 1:
-                            if_depth = 0
-                            visible_fi += 1
-                    else:
-                        if_depth += 1
-                    pos = switch.end()
-                else:
-                    next_false = kept.find(r"\iffalse", pos)
-                    next_fi = kept.find(r"\fi", pos) if visible_fi else -1
-                    if next_fi != -1 and (
-                        next_fi + 3 < len(kept) and (kept[next_fi + 3].isalpha() or kept[next_fi + 3] == "@")
-                    ):
-                        m_fi = re.search(r"\\fi\b", kept[pos:])
-                        next_fi = pos + m_fi.start() if m_fi else -1
-                    if next_false == -1 and next_fi == -1:
-                        built += kept[pos:]
-                        break
-                    if next_fi != -1 and (next_false == -1 or next_fi < next_false):
-                        built += kept[pos:next_fi]
-                        visible_fi -= 1
-                        pos = next_fi + 3
-                    else:
-                        built += kept[pos:next_false]
-                        hidden.append(line)
-                        if_depth = 1
-                        pos = next_false + len(r"\iffalse")
+            built, if_depth, visible_fi, saw_hidden = _strip_tex_iffalse(kept, if_depth, visible_fi)
+            if saw_hidden:
+                hidden.append(True)
             if not built.strip():
                 continue
             kept = built
         if r"\begin{comment}" in kept:
-            hidden.append(line)
+            hidden.append(True)
             closing, commented = r"\end{comment}", True
             kept = kept.partition(r"\begin{comment}")[0]
             if not kept.strip():
@@ -509,7 +517,7 @@ def _tex_body(text: str) -> str:
 
 def parse_latex(path: Path, text: str, notes: list[str]) -> list[Block]:
     root = path.resolve().parent
-    hidden: list[str] = []
+    hidden: list[bool] = []
     missing: list[str] = []
     expanded = 0
 
@@ -525,16 +533,21 @@ def parse_latex(path: Path, text: str, notes: list[str]) -> list[Block]:
                     # Stay inside the paper's folder: a downloaded paper must not pull in other files.
                     if root not in found.parents or found.suffix not in {".tex", ".ltx"}:
                         continue
-                    if found.is_file() and found not in open_files and expanded < MAX_INCLUDES:
+                    if (
+                        found.is_file()
+                        and found not in open_files
+                        and expanded < MAX_INCLUDES
+                        and len(open_files) < MAX_INCLUDE_DEPTH
+                    ):
                         expanded += 1
-                        cleaned_sub = _clean_tex(read_text(found), hidden, lambda m: m.group(0))
+                        cleaned_sub = _clean_tex(read_text(found), hidden, _keep_match)
                         return expand(_tex_body(cleaned_sub), found.parent, open_files + (found,))
             missing.append(name)
             return "[text missing here: this included file could not be read]"
 
         return _clean_tex(text, hidden, include)
 
-    cleaned = _clean_tex(text, hidden, lambda m: m.group(0))
+    cleaned = _clean_tex(text, hidden, _keep_match)
     has_doc = bool(re.search(r"(?m)^[^%\n]*\\begin\{document\}", cleaned))
     body = expand(_tex_body(cleaned), root, (path.resolve(),))
     if hidden:
@@ -545,7 +558,7 @@ def parse_latex(path: Path, text: str, notes: list[str]) -> list[Block]:
     blocks: list[Block] = []
     preamble = cleaned.split(r"\begin{document}", 1)[0] if has_doc else ""
     title = re.search(r"\\title(?:\[[^\]]*\])?(?=\{)", preamble)
-    if title and has_doc:
+    if title:
         name, _ = _braced(preamble, title.end())
         blocks.append(Block(f"\\title{{{name}}}\n\n", " ".join(name.split())[:60], heading=True, new_section=True))
 
@@ -567,7 +580,7 @@ def parse_latex(path: Path, text: str, notes: list[str]) -> list[Block]:
         current.text += line
         if section:
             name, end = ("Abstract", section.end())
-            if "abstract" not in section.group(0):
+            if not section.group(0).endswith("{abstract}"):
                 name, end = _braced(line, section.end())
             current.new_section = True
             current.label = name.strip()[:60]
@@ -592,7 +605,10 @@ def parse_diff(text: str) -> list[Block]:
         in_hunk = rem_old > 0 or rem_new > 0
         if is_git:
             header = re.match(r'diff --git "?a/(.+?)"? "?b/(.+?)"?\s*$', line)
-            name = header.group(2) if header else line.split()[-1] if line.startswith("diff --git ") else ""
+            if header:
+                name = header.group(2)
+            elif line.startswith("diff --git "):
+                name = line.split()[-1]
         elif (
             not in_hunk
             and line.startswith("--- ")
@@ -600,20 +616,19 @@ def parse_diff(text: str) -> list[Block]:
             and lines[i + 1].startswith("+++ ")
             and _HUNK_HEADER.match(lines[i + 2])
         ):
-            old, new = (text[4:].split("\t")[0].strip() for text in lines[i : i + 2])
+            old, new = (hdr[4:].split("\t")[0].strip() for hdr in lines[i : i + 2])
             name = re.sub(r"^[ab]/", "", old if new == "/dev/null" else new)
+        hunk = None if (name or in_hunk) else _HUNK_HEADER.match(line)
         if name:
             blocks.append(current)
             current = Block("", name[:60], new_section=True, by_line=True)
             has_hunk = False
             rem_old = rem_new = 0
-        elif not in_hunk and _HUNK_HEADER.match(line):
+        elif hunk:
             if has_hunk:
                 blocks.append(current)
                 current = Block("", by_line=True)
             has_hunk = True
-            hunk = _HUNK_HEADER.match(line)
-            assert hunk is not None
             rem_old = int(hunk.group(2)) if hunk.group(2) is not None else 1
             rem_new = int(hunk.group(4)) if hunk.group(4) is not None else 1
         elif in_hunk:
@@ -690,8 +705,8 @@ def load_blocks(path: Path) -> tuple[str, list[Block], list[str]]:
     if suffix == ".pdf":
         return "pdf", parse_pdf(path, notes), notes
     text = read_text(path)
-    commit = re.match(r"(?:commit|From) [0-9a-f]{7,}", text) and "\ndiff --git " in text
-    if suffix in {".diff", ".patch"} or text.startswith("diff --git ") or commit:
+    is_commit = bool(re.match(r"(?:commit|From) [0-9a-f]{7,}", text)) and "\ndiff --git " in text
+    if suffix in {".diff", ".patch"} or text.startswith("diff --git ") or is_commit:
         return "diff", parse_diff(text), notes
     if suffix in {".tex", ".ltx"}:
         return "latex", parse_latex(path, text, notes), notes
