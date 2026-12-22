@@ -45,13 +45,15 @@ Use this workflow whenever writing a full post, essay, or substantial piece toge
 3. **Build a verified first draft:** turn the captured ideas and primary evidence into a complete first draft so ordering, claims, and numbers are approved before prose polishing.
 4. **Walk paragraph by paragraph with 3 Persimmon options (live learning loop):**
    - For each paragraph, write a 1-beat JSON with `"preceding"` (already-accepted paragraphs for left-to-right continuity), `"original"` (the current first-draft paragraph, metadata only for `--keep` and never sent during that reroll), and atomic bullet `"facts"` (never pre-written prose sentences, which Persimmon tends to echo).
-   - Call `reroll` (default 3 takes), inspect each candidate's `checks` and `truncated` flags, and present `keep / 1 / 2 / 3` alongside the current paragraph (noting any hygiene or truncation warnings).
-   - Immediately log the user's choice with `record <reroll_id> --pick N` (or `--keep`, optional `--edited - <<'EOF'`, `--note "..."`) so it becomes eligible for same-context retrieval on subsequent paragraphs (under the separate previously author-approved bucket, capped at 2 slots while preserving authentic references). If `reroll_id` is `null` with `snapshot_warning`, present the takes without calling `record`.
+   - Call `reroll` (default 3 takes), inspect each candidate's `checks` and `truncated` flags, and present choices cleanly via `remix`:
+     - In **T3 Code**, run `persimmon_write.py remix <reroll_id> --html /tmp/persimmon-remix-<reroll_id>.html`, check it with `html_preview`, and show it inline with `html_render` (one clean editable draft with `Version 1 / 2 / 3` switches beside each varying paragraph, highlighting changed words on swap, and a `Copy text` / `Copy post` button).
+     - In **CLI hosts without HTML rendering**, show the compact `markdown` card returned by `remix <reroll_id>` (shared wording shown once, varying parts labeled `a1..a3`, `b1..b3`), plus any hygiene or truncation warnings.
+   - Immediately log the user's choice with `record <reroll_id> --pick N` (or `--keep`, `--sources 2,3 --edited - <<'EOF'` when they mixed takes or pasted an edited post from the picker, optional `--note "..."`) so contributing takes are never logged as rejected and the approved prose enters same-context retrieval (capped at 2 slots while preserving authentic references). If `reroll_id` is `null` with `snapshot_warning`, present the takes without calling `record`.
    - Repeat until the whole piece is done. When `record` returns `action: "distill_notes"`, inspect `profile show --context <ctx> --prefs 10` and update context notes via `profile set-notes --context <ctx>`.
 
 ## Mode B: Quick passage reroll (single paragraph, bio, X post, or DM)
 
-For a single passage, bio, X post, or DM, skip the outline/first-draft stages: lock the angle first for hooks, write a 1-beat JSON with atomic bullet `facts` (and optional `"original"`), run `reroll`, surface any `checks`/`truncated` flags, and record the user's pick:
+For a single passage, bio, X post, or DM, skip the outline/first-draft stages: lock the angle first for hooks, write a 1-beat JSON with short atomic bullet `facts` (never full pre-written sentences) and optional `"original"`, run `reroll`, present via `remix` (interactive `html_render` picker in T3 Code, compact `markdown` card elsewhere), surface any `checks`/`truncated` flags, and record the user's pick or pasted mix:
 
 ```json
 {
@@ -64,10 +66,13 @@ For a single passage, bio, X post, or DM, skip the outline/first-draft stages: l
 
 ```bash
 python3 <SKILL_DIR>/scripts/persimmon_write.py reroll beat.json
+# Present in T3 Code (interactive picker) or CLI (compact diff card):
+python3 <SKILL_DIR>/scripts/persimmon_write.py remix <reroll_id> --html /tmp/remix.html
+# Record a clean pick:
 python3 <SKILL_DIR>/scripts/persimmon_write.py record <reroll_id> --pick 2
-# With a tweaked winner (quoted heredoc prevents shell expansion):
-python3 <SKILL_DIR>/scripts/persimmon_write.py record <reroll_id> --pick 2 --edited - <<'EOF'
-Final edited text.
+# Record a remix or tweaked winner (prevents contributing takes from being marked rejected):
+python3 <SKILL_DIR>/scripts/persimmon_write.py record <reroll_id> --sources 2,3 --edited - <<'EOF'
+Final mixed or edited text.
 EOF
 # Or if the user kept their original:
 python3 <SKILL_DIR>/scripts/persimmon_write.py record <reroll_id> --keep --note "original was tighter"

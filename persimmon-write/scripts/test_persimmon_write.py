@@ -1467,6 +1467,52 @@ class PersimmonWriteTests(unittest.TestCase):
 
         self.assertTrue(pw.check_hygiene("Latency 14\u00b5s at 5:15; in 2024 x was zero.", ["14us at 05:15 in 2024."])["clean"])
 
+    def test_remix_html_markdown_and_record_sources(self):
+        b = self.write_beats(
+            {"author": "Benji", "context": "x", "beats": [{"facts": ["Fact."]}]},
+            name="x_remix.json",
+        )
+        t1 = "Shared intro. Alpha version one.\n\nBody one.\n\nhttps://example.com"
+        t2 = "Shared intro. Beta version two.\n\nBody two.\n\nhttps://example.com"
+        t3 = "Shared intro. Gamma version three.\n\nBody three.\n\nhttps://example.com"
+        rr = self.invoke(
+            ["reroll", str(b)],
+            client_factory=FakeClientFactory(
+                [
+                    {"content": t1, "usage": {"prompt_tokens": 20, "completion_tokens": 10}, "finish_reason": "stop"},
+                    {"content": t2, "usage": {"prompt_tokens": 20, "completion_tokens": 10}, "finish_reason": "stop"},
+                    {"content": t3, "usage": {"prompt_tokens": 20, "completion_tokens": 10}, "finish_reason": "stop"},
+                ]
+            ),
+        )
+        rid = rr["reroll_id"]
+        html_path = self.root / "out" / "remix.html"
+        rmx = self.invoke(["remix", rid, "--start", "3", "--html", str(html_path)])
+        self.assertEqual(rmx["paragraph_count"], 3)
+        self.assertEqual(rmx["variable_paragraphs"], 2)
+        self.assertFalse(rmx["fallback_whole_post"])
+        self.assertIn("**Shared opening:** Shared intro.", rmx["markdown"])
+        self.assertIn("`a2`: Beta version two.", rmx["markdown"])
+        self.assertTrue(html_path.is_file())
+        rendered = html_path.read_text(encoding="utf-8")
+        self.assertNotIn("__REMIX_DATA_JSON__", rendered)
+        self.assertIn("Copy post", rendered)
+        self.assertIn("Gamma version three.", rendered)
+
+        mixed = "Shared intro. Beta version two.\n\nBody three.\n\nhttps://example.com"
+        rec = self.invoke(["record", rid, "--sources", "2,3", "--edited", mixed])
+        self.assertTrue(rec["recorded"])
+        self.assertEqual(rec["outcome"], "mix")
+        prefs = [json.loads(line) for line in (self.prof_dir / "preferences.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        last = prefs[-1]
+        self.assertEqual(last["sources"], [2, 3])
+        self.assertEqual(last["rejected"], [t1])
+        self.assertEqual(last["edited"], mixed)
+
+        # Idempotent repeat of the same mix decision
+        rec2 = self.invoke(["record", rid, "--sources", "2,3", "--edited", mixed])
+        self.assertTrue(rec2["idempotent"])
+
 
 if __name__ == "__main__":
     unittest.main()

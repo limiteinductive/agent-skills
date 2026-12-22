@@ -1268,7 +1268,7 @@ def cmd_start(args):
 
 
 def _decision_signature_from_entry(entry):
-    return {
+    sig = {
         "context": entry.get("context"),
         "outcome": entry.get("outcome"),
         "pick": entry.get("pick"),
@@ -1276,6 +1276,9 @@ def _decision_signature_from_entry(entry):
         "original": entry.get("original"),
         "note": entry.get("note"),
     }
+    if entry.get("sources"):
+        sig["sources"] = list(entry.get("sources"))
+    return sig
 
 
 def _record_preference_entry_locked(
@@ -1289,6 +1292,7 @@ def _record_preference_entry_locked(
     original=None,
     note=None,
     source=None,
+    sources=None,
     supersedes=None,
 ):
     entry = {
@@ -1305,6 +1309,8 @@ def _record_preference_entry_locked(
         "original": original.strip() if isinstance(original, str) and original.strip() else None,
         "note": note.strip() if isinstance(note, str) and note.strip() else None,
     }
+    if sources:
+        entry["sources"] = list(sources)
     if source:
         entry["source"] = source
     if supersedes:
@@ -1524,7 +1530,15 @@ def cmd_reroll(args, client_factory=PersimmonClient):
             "ts": _utc_now(),
             "context": context,
             "original": original or None,
-            "candidates": [{"choice": c["choice"], "text": c["text"]} for c in candidates],
+            "candidates": [
+                {
+                    "choice": c["choice"],
+                    "text": c["text"],
+                    "truncated": bool(c.get("truncated")),
+                    "checks": c.get("checks"),
+                }
+                for c in candidates
+            ],
             "recorded": None,
         }
         try:
@@ -1594,6 +1608,208 @@ def _resolve_reroll_id_locked(explicit_id, active_by_id, for_undo=False):
     raise Stop("No unrecorded reroll found. Run reroll first, or pass a specific reroll ID with --replace/--undo.")
 
 
+def _split_paragraphs_preserve(text):
+    return [p.strip() for p in re.split(r"\n\s*\n+", text.strip()) if p.strip()]
+
+
+def _common_sentence_prefix(texts):
+    if len(texts) < 2:
+        return ""
+    # Split into sentence chunks (keeping trailing whitespace) and take longest exact common prefix
+    split_re = re.compile(r"(?<=[.!?])\s+")
+    parts_list = []
+    for t in texts:
+        chunks = []
+        pos = 0
+        for m in split_re.finditer(t):
+            chunks.append(t[pos : m.end()])
+            pos = m.end()
+        if pos < len(t):
+            chunks.append(t[pos:])
+        parts_list.append(chunks)
+    prefix = []
+    for group in zip(*parts_list):
+        if len(set(group)) == 1:
+            prefix.append(group[0])
+        else:
+            break
+    candidate = "".join(prefix)
+    # Never leave any variant completely empty after stripping the shared prefix
+    if candidate and all(len(t) > len(candidate) for t in texts):
+        return candidate
+    return ""
+
+
+def _build_remix_model(candidates, start_choice=None, context=None):
+    choices = [str(c["choice"]) for c in candidates]
+    if not choices:
+        raise Stop("Reroll snapshot has no candidates.")
+    start = str(start_choice) if start_choice is not None else choices[0]
+    if start not in choices:
+        raise Stop(f"--start must be one of {', '.join(choices)}.")
+
+    para_lists = [_split_paragraphs_preserve(c["text"]) for c in candidates]
+    same_count = len({len(pl) for pl in para_lists}) == 1 and len(para_lists[0]) > 0
+    paragraphs = []
+    fallback_whole = not same_count
+    if same_count:
+        for idx in range(len(para_lists[0])):
+            col = [pl[idx] for pl in para_lists]
+            if len(set(col)) == 1:
+                paragraphs.append({"shared": col[0]})
+            else:
+                prefix = _common_sentence_prefix(col)
+                entry = {}
+                if prefix:
+                    entry["shared"] = prefix
+                entry["takes"] = {
+                    str(c["choice"]): col[i][len(prefix) :] for i, c in enumerate(candidates)
+                }
+                paragraphs.append(entry)
+    else:
+        paragraphs.append(
+            {"takes": {str(c["choice"]): c["text"].strip() for c in candidates}}
+        )
+
+    labels = ", ".join(choices)
+    hint = f"Pick a version ({labels}). Click text to edit."
+    copy_label = "Copy post" if context == "x" else "Copy text"
+    return {
+        "start": start,
+        "hint": hint,
+        "copyLabel": copy_label,
+        "paragraphs": paragraphs,
+        "fallback_whole_post": fallback_whole,
+    }
+
+
+def _render_remix_markdown(model, reroll_id):
+    lines = []
+    var_idx = 0
+    for p in model["paragraphs"]:
+        shared = p.get("shared")
+        takes = p.get("takes")
+        if shared and not takes:
+            lines.append(shared)
+            lines.append("")
+            continue
+        var_idx += 1
+        letter = chr(ord("a") + var_idx - 1) if var_idx <= 26 else f"p{var_idx}"
+        if shared:
+            lines.append(f"**Shared opening:** {shared.strip()}")
+        lines.append(f"**Part {letter}**")
+        for k, val in takes.items():
+            lines.append(f"- `{letter}{k}`: {val}")
+        lines.append("")
+    lines.append(f"Reply with a pick (e.g. `1`, `2`, `3`), a mix (e.g. `a2 b3`), `full 2`, or `keep` (reroll `{reroll_id}`).")
+    return "\n".join(lines).strip()
+
+
+def _detect_contributing_sources(candidates, edited_text):
+    """Best-effort detection of which candidate numbers contributed verbatim paragraphs/clauses to an edited mix."""
+    if not edited_text:
+        return []
+    edited_paras = _split_paragraphs_preserve(edited_text)
+    if not edited_paras:
+        return []
+    sources = []
+    for para in edited_paras:
+        best_choices = []
+        best_score = 0.0
+        for c in candidates:
+            c_paras = _split_paragraphs_preserve(c["text"])
+            # Exact paragraph match or high token overlap against any paragraph in candidate
+            if para in c_paras:
+                score = 1.0
+            else:
+                p_words = set(re.findall(r"[a-zA-Z0-9']+", para.lower()))
+                score = 0.0
+                for cp in c_paras:
+                    cp_words = set(re.findall(r"[a-zA-Z0-9']+", cp.lower()))
+                    if p_words and cp_words:
+                        inter = len(p_words & cp_words)
+                        score = max(score, inter / max(len(p_words), len(cp_words)))
+            if score > best_score + 1e-6:
+                best_score = score
+                best_choices = [c["choice"]]
+            elif abs(score - best_score) <= 1e-6 and score > 0:
+                best_choices.append(c["choice"])
+        # Only attribute when one candidate uniquely wins this paragraph with strong overlap
+        if len(best_choices) == 1 and best_score >= 0.65:
+            if best_choices[0] not in sources:
+                sources.append(best_choices[0])
+    return sorted(sources)
+
+
+def _parse_sources_arg(raw_sources, max_choice):
+    if not raw_sources:
+        return None
+    parts = [p.strip() for p in str(raw_sources).split(",") if p.strip()]
+    if not parts:
+        raise Stop("--sources must be a comma-separated list of take numbers, e.g. --sources 2,3.")
+    nums = []
+    for p in parts:
+        try:
+            n = int(p)
+        except ValueError:
+            raise Stop(f"Invalid take number '{p}' in --sources.") from None
+        if n < 1 or n > max_choice:
+            raise Stop(f"--sources values must be between 1 and {max_choice}.")
+        if n not in nums:
+            nums.append(n)
+    return sorted(nums)
+
+
+def cmd_remix(args):
+    pos_id = getattr(args, "reroll_id_pos", None)
+    flag_id = getattr(args, "reroll_id_flag", None)
+    if pos_id and flag_id and pos_id != flag_id:
+        raise Stop(f"Conflicting reroll IDs passed: '{pos_id}' vs '{flag_id}'.")
+    explicit_id = pos_id or flag_id
+
+    with _profile_lock():
+        raw_prefs = _load_preferences_raw()
+        _, active_by_id = _resolve_active_preferences_map(raw_prefs)
+        _, snap = _resolve_reroll_id_locked(explicit_id, active_by_id, for_undo=False)
+
+    rid = snap["reroll_id"]
+    candidates = snap["candidates"]
+    model = _build_remix_model(candidates, start_choice=args.start, context=snap.get("context"))
+    html_out = None
+    if args.html:
+        template_path = Path(__file__).resolve().parents[1] / "assets" / "remix.html"
+        if not template_path.is_file():
+            raise Stop(f"Remix HTML template missing at {template_path}.")
+        template = template_path.read_text(encoding="utf-8")
+        payload = json.dumps(
+            {
+                "start": model["start"],
+                "hint": model["hint"],
+                "copyLabel": model["copyLabel"],
+                "paragraphs": model["paragraphs"],
+            },
+            ensure_ascii=False,
+        ).replace("</", "<\\/")
+        rendered = template.replace("__REMIX_DATA_JSON__", payload)
+        out_path = Path(args.html).expanduser().resolve()
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered, encoding="utf-8")
+        html_out = str(out_path)
+
+    res = {
+        "reroll_id": rid,
+        "context": snap.get("context"),
+        "start": model["start"],
+        "paragraph_count": len(model["paragraphs"]),
+        "variable_paragraphs": sum(1 for p in model["paragraphs"] if "takes" in p),
+        "fallback_whole_post": model["fallback_whole_post"],
+        "markdown": _render_remix_markdown(model, rid),
+    }
+    if html_out:
+        res["html_path"] = html_out
+    return res
+
+
 def cmd_record(args):
     pos_id = getattr(args, "reroll_id_pos", None)
     flag_id = getattr(args, "reroll_id_flag", None)
@@ -1601,9 +1817,14 @@ def cmd_record(args):
         raise Stop(f"Conflicting reroll IDs passed: '{pos_id}' vs '{flag_id}'.")
     explicit_id = pos_id or flag_id
 
+    raw_sources = getattr(args, "sources", None)
     mode_count = sum(bool(x) for x in (args.pick is not None, args.keep, args.undo))
-    if mode_count != 1:
-        raise Stop("Pass exactly one of --pick N, --keep, or --undo.")
+    if mode_count == 0 and raw_sources is None:
+        raise Stop("Pass exactly one of --pick N, --keep, --undo, or --sources N,M with --edited.")
+    if mode_count > 1:
+        raise Stop("Pass only one of --pick N, --keep, or --undo.")
+    if raw_sources is not None and (args.keep or args.undo):
+        raise Stop("--sources cannot be combined with --keep or --undo.")
 
     with _profile_lock():
         # Ledger is authoritative for whether a reroll is recorded, replaced, or undone
@@ -1653,6 +1874,7 @@ def cmd_record(args):
         original_clean = original.strip() if isinstance(original, str) and original.strip() else None
         note_clean = args.note.strip() if isinstance(args.note, str) and args.note.strip() else None
 
+        sources_list = _parse_sources_arg(raw_sources, len(candidates)) if raw_sources is not None else None
         if args.keep:
             if not original_clean and not edited_clean:
                 raise Stop("When using --keep, pass --original TEXT (or set 'original' in the beat JSON).")
@@ -1660,13 +1882,34 @@ def cmd_record(args):
             chosen = original_clean or edited_clean
             rejected = [c["text"] for c in candidates]
             pick_val = None
-        else:
+        elif args.pick is not None:
             if args.pick < 1 or args.pick > len(candidates):
                 raise Stop(f"--pick must be between 1 and {len(candidates)}.")
             outcome = "pick"
             chosen = candidates[args.pick - 1]["text"]
-            rejected = [c["text"] for idx, c in enumerate(candidates, 1) if idx != args.pick]
             pick_val = args.pick
+            if sources_list is not None:
+                if pick_val not in sources_list:
+                    sources_list = sorted(sources_list + [pick_val])
+                excluded = set(sources_list)
+            elif edited_clean:
+                detected = _detect_contributing_sources(candidates, edited_clean)
+                if len(detected) > 1 and pick_val in detected:
+                    sources_list = detected
+                    excluded = set(sources_list)
+                else:
+                    excluded = {pick_val}
+            else:
+                excluded = {pick_val}
+            rejected = [c["text"] for idx, c in enumerate(candidates, 1) if idx not in excluded]
+        else:
+            if not edited_clean:
+                raise Stop("When recording a remix with --sources, pass --edited TEXT (or - with stdin).")
+            outcome = "mix"
+            chosen = edited_clean
+            pick_val = sources_list[0] if len(sources_list) == 1 else None
+            excluded = set(sources_list)
+            rejected = [c["text"] for idx, c in enumerate(candidates, 1) if idx not in excluded]
 
         decision_sig = {
             "context": context,
@@ -1676,6 +1919,8 @@ def cmd_record(args):
             "original": original_clean,
             "note": note_clean,
         }
+        if sources_list:
+            decision_sig["sources"] = sources_list
         if prior_entry is not None:
             prior_sig = _decision_signature_from_entry(prior_entry)
             if prior_sig == decision_sig:
@@ -1709,6 +1954,7 @@ def cmd_record(args):
             original=original_clean,
             note=note_clean,
             source=f"reroll:{rid}",
+            sources=sources_list,
             supersedes=supersedes,
         )
         snap["recorded"] = {**decision_sig, "recorded_utc": entry["ts"]}
@@ -2491,6 +2737,8 @@ def run(args, client_factory=PersimmonClient):
         return cmd_draft(args, client_factory=client_factory)
     if args.op == "reroll":
         return cmd_reroll(args, client_factory=client_factory)
+    if args.op == "remix":
+        return cmd_remix(args)
     if args.op == "record":
         return cmd_record(args)
     if args.op == "profile":
@@ -2597,10 +2845,17 @@ def build_parser():
     p_reroll.add_argument("--no-profile", action="store_true", help="Suppress profile injection and do not save reroll snapshot")
     p_reroll.add_argument("--dry-run", action="store_true", help="Print exact setup and request payload without calling the API")
 
+    p_remix = sub.add_parser("remix", help="Build an interactive HTML picker or compact Markdown diff card from a reroll snapshot.")
+    p_remix.add_argument("reroll_id_pos", nargs="?", default=None, metavar="reroll_id", help="Reroll ID returned by reroll (optional only when one unrecorded reroll exists)")
+    p_remix.add_argument("--reroll-id", dest="reroll_id_flag", default=None, help="Alternative flag form for reroll ID")
+    p_remix.add_argument("--start", type=int, default=None, help="Initial take number shown in the picker (default: first candidate)")
+    p_remix.add_argument("--html", default=None, help="Write self-contained interactive HTML picker to this path")
+
     p_record = sub.add_parser("record", help="Record the author's choice for a reroll snapshot into local voice preferences.")
     p_record.add_argument("reroll_id_pos", nargs="?", default=None, metavar="reroll_id", help="Reroll ID returned by reroll (optional only when exactly one unrecorded reroll exists)")
     p_record.add_argument("--reroll-id", dest="reroll_id_flag", default=None, help="Alternative flag form for reroll ID")
     p_record.add_argument("--pick", type=int, default=None, help="Chosen candidate number (1..N)")
+    p_record.add_argument("--sources", default=None, help="Comma-separated contributing take numbers for a remix (e.g. 2,3), preventing contributing takes from being logged as rejected")
     p_record.add_argument("--keep", action="store_true", help="Record that the author kept their original text over all candidates")
     p_record.add_argument("--undo", action="store_true", help="Revert a previously recorded decision for this reroll ID")
     p_record.add_argument("--replace", action="store_true", help="Supersede an existing recorded decision for this reroll ID")

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pick a version</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.6 var(--font-sans);color:var(--foreground)}
+main{padding-top:4px}
+#hint{margin:0 0 12px 0}
+.quiet{font-size:13px;color:var(--muted-foreground)}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+#grid{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:14px}
+#card{grid-column:1;grid-row:1/-1;background:var(--card);border:1px solid color-mix(in srgb,var(--foreground) 22%,transparent);border-radius:var(--radius)}
+.p{grid-column:1;margin:0 10px;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;border-radius:calc(var(--radius) - 2px)}
+.p.first{margin-top:10px}.p.last{margin-bottom:10px}
+.p:hover{background:var(--accent)}
+.p:focus{outline:2px solid var(--ring);outline-offset:0;background:none}
+.p i{font-style:normal;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.diff i{background:color-mix(in srgb,var(--primary) 26%,transparent)}
+.ctl{grid-column:2;display:flex;align-items:center;align-self:start;border:0;margin:0;padding:0;min-width:0}
+.ctl .lab{padding:0 10px 0 0;font-size:14px;color:var(--muted-foreground)}
+.seg{display:flex;border:1px solid color-mix(in srgb,var(--foreground) 22%,transparent);border-radius:var(--radius);overflow:hidden;background:var(--card)}
+.seg label{position:relative;display:grid;place-items:center;width:38px;height:36px;font-size:15px;font-weight:500;cursor:pointer}
+.seg label:hover{background:var(--accent)}
+.seg label:has(:checked){background:var(--primary);color:var(--primary-foreground)}
+.seg input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.seg label:has(:focus-visible){outline:2px solid var(--ring);outline-offset:-4px}
+.seg label:has(:checked:focus-visible){outline-color:var(--primary-foreground)}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:14px}
+button{font:500 15px/20px var(--font-sans);cursor:pointer;border-radius:var(--radius);padding:9px 18px;border:1px solid var(--primary);background:var(--primary);color:var(--primary-foreground);min-width:122px}
+button:hover{filter:brightness(1.08)}
+#undo{background:none;color:var(--foreground);border-color:var(--border);min-width:0}
+[hidden]{display:none!important}
+@media(max-width:560px){
+  #grid{column-gap:10px}
+  .ctl{align-items:flex-start}
+  .stack{display:flex;flex-direction:column;align-items:center;gap:4px}
+  .ctl .lab{padding:0;font-size:12px;line-height:14px}
+  .seg{flex-direction:column}.seg label{width:44px;height:44px}button{min-height:44px}}
+@media(min-width:561px){.stack{display:flex;align-items:center}}
+</style></head><body><main>
+<p id="hint" class="quiet">Pick a version (1, 2, 3). Click text to edit.</p>
+<div id="grid"><div id="card"></div></div>
+<div class="actions"><button id="copy">Copy text</button><button id="undo" hidden>Undo my edits</button><span id="status" class="quiet" role="status"></span></div>
+</main>
+<script type="application/json" id="data">__REMIX_DATA_JSON__</script>
+<script>
+const D=JSON.parse(document.getElementById('data').textContent),$=id=>document.getElementById(id);
+const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s!=null)e.textContent=s;return e};
+const norm=w=>w.toLowerCase().replace(/[^\p{L}\p{N}'-]/gu,'');
+if(D.copyLabel)$('copy').textContent=D.copyLabel;
+if(D.hint)$('hint').textContent=D.hint;
+function changed(now,old){
+  const a=now.split(/\s+/),A=a.map(norm),B=old.split(/\s+/).map(norm),L=Array.from({length:A.length+1},()=>new Uint16Array(B.length+1));
+  for(let i=A.length-1;i>=0;i--)for(let j=B.length-1;j>=0;j--)L[i][j]=A[i]===B[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  const f=A.map(()=>true);let i=0,j=0;
+  while(i<A.length&&j<B.length){if(A[i]===B[j]){f[i++]=false;j++}else if(L[i+1][j]>=L[i][j+1])i++;else j++}
+  for(let k=1;k<f.length;k++)if(!f[k]&&f[k-1]){let e=k;while(e<f.length&&!f[e])e++;if(e<f.length&&e-k<=2)f.fill(true,k,e);k=e}
+  return f}
+function paint(node,now,old){
+  const t=now.split(/(\s+)/),f=changed(now,old);node.replaceChildren();let run='',on=null;
+  const push=()=>{if(run)node.append(on?el('i','',run):run);run=''};
+  t.forEach((w,k)=>{const h=k%2?f[(k-1)/2]&&f[(k+1)/2]:f[k/2];if(h!==on){push();on=h}run+=w});push()}
+
+$('card').style.gridRow='1 / span '+D.paragraphs.length;
+const P=D.paragraphs.map((d,i,all)=>{
+  const p={d,pick:D.start,edits:{}},n=el('div','p'+(i?'':' first')+(i===all.length-1?' last':''));
+  p.node=n;n.style.gridRow=i+1;n.contentEditable='plaintext-only';if(n.contentEditable!=='plaintext-only')n.contentEditable='true';
+  n.spellcheck=false;n.setAttribute('role','textbox');n.setAttribute('aria-multiline','true');n.setAttribute('aria-label','Paragraph '+(i+1));
+  p.shared=el('span');p.body=el('span');
+  p.draw=old=>{if(d.shared&&!p.shared.isConnected){n.replaceChildren(p.shared)}
+    if(d.takes){const now=p.edits[p.pick]??d.takes[p.pick];if(!p.body.isConnected){if(!d.shared)n.replaceChildren();n.append(p.body)}
+      old==null?p.body.textContent=now:paint(p.body,now,old)}};
+  p.reset=()=>{p.edits={};p.shared.textContent=d.shared||'';n.replaceChildren();p.draw()};
+  n.oninput=()=>{clear();if(d.takes&&p.body.isConnected){const v=p.body.textContent;v===d.takes[p.pick]?delete p.edits[p.pick]:p.edits[p.pick]=v}sync()};
+  n.onfocus=n.onpointerdown=clear;
+  $('grid').append(n);
+  if(d.takes){
+    const c=el('div','ctl'),s=el('div','stack'),g=el('div','seg');c.style.gridRow=i+1;c.style.marginTop=i?'2px':'12px';
+    g.setAttribute('role','radiogroup');g.setAttribute('aria-label','Version for paragraph '+(i+1));
+    Object.keys(d.takes).forEach(k=>{const l=el('label','',k),r=el('input');r.type='radio';r.name='p'+i;r.value=k;r.checked=k===p.pick;r.setAttribute('aria-label','Version '+k);
+      r.onchange=()=>{const old=p.body.isConnected?p.body.textContent:'';clear();p.pick=k;p.draw(old);n.classList.add('diff');sync()};l.append(r);g.append(l)});
+    s.append(el('span','lab','Version'),g);c.append(s);$('grid').append(c)}
+  p.reset();return p});
+function clear(){document.querySelectorAll('.diff').forEach(e=>e.classList.remove('diff'))}
+const text=()=>P.map(p=>p.node.innerText.replace(/\u00a0/g,' ').trim()).filter(Boolean).join('\n\n');
+function sync(){
+  $('undo').hidden=!P.some(p=>Object.keys(p.edits).length||(p.d.shared&&(!p.shared.isConnected||p.shared.textContent!==p.d.shared))||(p.d.takes&&!p.body.isConnected));
+  $('copy').textContent=D.copyLabel||'Copy text';$('status').textContent=''}
+$('undo').onclick=()=>{clear();P.forEach(p=>p.reset());sync()};
+$('copy').onclick=async()=>{
+  clear();const t=text();let ok=false,a;
+  try{await navigator.clipboard.writeText(t);ok=true}catch{
+    a=el('textarea');a.value=t;a.readOnly=true;a.style.cssText='position:fixed;top:0;left:0;width:1px;height:1px;opacity:0';document.body.append(a);a.select();
+    try{ok=document.execCommand('copy')}catch{}}
+  if(ok){a?.remove();$('copy').textContent='✓ Copied';$('status').textContent='Paste it here in the chat to save your choice.'}
+  else{a.onblur=()=>a.remove();$('status').textContent='Press ⌘C or Ctrl+C now to copy.'}};
+sync();
+</script></body></html>

@@ -85,14 +85,18 @@ EOF
 - `profile set-notes [--context CTX] TEXT|-`: replaces `voice_profile.md` (`general`) or `voice_profile.<ctx>.md`, saving a `.bak` copy first and returning `replaced_lines`.
 - `profile show [--context CTX] [--limit 10] [--prefs 0]`: prints stored notes, bounded references (with `id` and global `index`), and up to 50 recent active preferences (filtered strictly to `CTX` before limiting when `--context` is passed).
 
-### `reroll` and `record`
+### `reroll`, `remix`, and `record`
 - `reroll BEATS|- [--context CTX] [--original TEXT] [--n 3] [--tier ultra|standard] [--max-tokens 240] [--note TEXT] [--key-file PATH] [--stop-usd 1.00] [--no-profile] [--dry-run]`
   - `--context` overrides `context` in the JSON file when passed; omit it to use the JSON's `context`.
   - Returns `reroll_id`, `candidates` (each with `checks` and `truncated`), `usage`, and optional `partial`/`stopped_reason`, `snapshot_warning`, or `cleanup_warnings`.
   - If saving the reroll snapshot fails after paid API calls, the paid candidates are still returned with `reroll_id: null`, `snapshot_warning`, and `action: "present_choices"`.
   - With `--no-profile`: skips profile injection, saves no snapshot, and returns `action: "present_choices"`.
-- `record [REROLL_ID] [--reroll-id ID] (--pick N | --keep | --undo) [--replace] [--edited TEXT|-] [--original TEXT] [--note TEXT]`
+- `remix [REROLL_ID] [--reroll-id ID] [--start N] [--html PATH]`
+  - Reads a saved reroll snapshot, keeps shared paragraphs and shared sentence-boundary openings once, and groups varying paragraphs deterministically (falling back to a whole-post switcher when paragraph counts diverge).
+  - Returns a compact `markdown` comparison card for CLI hosts, and with `--html PATH` writes a self-contained interactive picker (from `assets/remix.html`) ready for T3 Code `html_preview` / `html_render`.
+- `record [REROLL_ID] [--reroll-id ID] (--pick N | --sources N,M | --keep | --undo) [--replace] [--edited TEXT|-] [--original TEXT] [--note TEXT]`
   - Bound permanently to the snapshot's context. `REROLL_ID` is optional only when exactly one unrecorded snapshot exists in `rerolls/`.
+  - Pass `--sources 2,3 --edited -` when recording a multi-take remix so contributing takes are excluded from `rejected` (when `--pick N --edited` is passed without `--sources`, contributing takes are also auto-detected).
   - `preferences.jsonl` is authoritative for idempotency, conflicts, `--replace`, and `--undo`.
 
 ### Session commands (`start` .. `clean`)
