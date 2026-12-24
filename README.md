@@ -26,6 +26,7 @@ See the [causal-read page](causal-read/README.md) (or the standalone [limiteindu
 | [human-spec](human-spec/SKILL.md) | Keep a human-written spec and decision log for an agent project |
 | [idea-basins](idea-basins/SKILL.md) | Track competing research directions and why some were dropped |
 | [illustrate](illustrate/SKILL.md) | Make clear HTML and SVG diagrams |
+| [interactive](interactive/SKILL.md) | Discuss an idea in short, checked replies with the details parked in a log |
 | [llm-evals](llm-evals/SKILL.md) | Audit benchmarks and build evals or LLM judges |
 | [objectify](objectify/SKILL.md) | Turn a vague goal into clear criteria |
 | [persimmon-write](persimmon-write/SKILL.md) | Draft prose with humans& Persimmon (needs an API key) |

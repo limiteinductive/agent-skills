@@ -1,0 +1,4 @@
+interface:
+  display_name: "Interactive"
+  short_description: "Discuss in short, checked replies"
+  default_prompt: "Use $interactive to discuss this with me in replies I can understand in 30 seconds."
