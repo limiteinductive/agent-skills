@@ -27,6 +27,7 @@ See the [causal-read page](causal-read/README.md) (or the standalone [limiteindu
 | [idea-basins](idea-basins/SKILL.md) | Track competing research directions and why some were dropped |
 | [illustrate](illustrate/SKILL.md) | Make clear HTML and SVG diagrams |
 | [interactive](interactive/SKILL.md) | Discuss an idea in short, checked replies with the details parked in a log |
+| [learn](learn/SKILL.md) | Turn corrections and successes into reusable rules or skills |
 | [llm-evals](llm-evals/SKILL.md) | Audit benchmarks and build evals or LLM judges |
 | [objectify](objectify/SKILL.md) | Turn a vague goal into clear criteria |
 | [persimmon-write](persimmon-write/SKILL.md) | Draft prose with humans& Persimmon (needs an API key) |
