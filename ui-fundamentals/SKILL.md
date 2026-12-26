@@ -3,7 +3,7 @@ name: ui-fundamentals
 description: >-
   Reviews, fixes and builds interface screens so they are clear, minimal and
   deliberate, covering layout, visual hierarchy, UI text, clutter, color,
-  loading and empty states, and consistency. Use when building or changing any
+  loading and empty states, interaction details, and consistency. Use when building or changing any
   user-facing screen, page or component, when the user asks to review, polish,
   simplify or redesign a UI, or when they say it looks off, cramped, cluttered,
   generic or AI-made, even if they don't mention design. Not for brand
@@ -58,7 +58,7 @@ Report what was wrong, what changed and which states you could not check. Don't 
 ### Data, borders and color
 
 - **Show data only if the user can act on it.** Counts, timestamps, KPI tiles and share bars are the usual excess.
-- **Separate with space before borders**, and never nest bordered boxes. An input inside a card is fine; a bordered icon tile inside a bordered row is not.
+- **Separate with space before borders**, and never nest bordered boxes. If a card still needs an edge, try a soft shadow first; in dark themes, where shadows barely show, use a slightly lighter surface. An input inside a card is fine; a bordered icon tile inside a bordered row is not.
 - **Badge only an exception the user must notice**, never the default case or plain metadata.
 - **Color carries meaning.** Start from neutrals and one accent for actions and selection. Other colors mark states such as errors. Check contrast in each theme: at least 4.5:1 for body text and 3:1 for the outlines and marks needed to read a control.
 - **Icons match their meaning.** Remove decorative ones, and give icon-only controls an accessible name.
@@ -71,6 +71,23 @@ Report what was wrong, what changed and which states you could not check. Don't 
 - **Hide a section that doesn't apply.** Show an empty state only when the user can add the missing data, and give it the button that does so.
 - **Never open a modal from a modal.** Use a step in the same modal, an inline edit or a page.
 - **On the web, keep tabs and filters in the URL** so a view can be shared and survives a refresh.
+
+### Interaction details
+
+These rarely appear unless someone asks for them. Add the ones the screen's own actions call for, after the structure is right.
+
+- **Pressing a button shows at once**, for example by shrinking it slightly.
+- **Show progress where the action happened.** Put "Saving" and "Saved" inside the button, and keep its width fixed.
+- **Prefer undo to "Are you sure?"** Keep the confirmation when the action can't be undone, such as sending a payment.
+- **Wait until people leave a field before showing an error.** Once it is shown, clear it as soon as the value is right.
+- **Accept any reasonable format.** Let people type or paste spaces and dashes, then clean the value up. Display long numbers in groups, such as a card number in fours.
+- **Dragged items snap into place** when they get close to a target.
+- **Motion starts fast and ends slow**, and its direction has a meaning: forward slides left, back slides right, reversed in right-to-left languages. Respect the reduced motion setting.
+- **Images load from blurred to sharp** in space that is already reserved.
+- **Fade the edge of a scrolling list** when more lies beyond it, and remove the fade at the end.
+- **Center icons by eye** when equal margins look off, as with a play triangle. This is the exception to measuring edges.
+- **Balance headline lines** so no word is left alone (`text-wrap: balance`).
+- **In a full-screen app, let a frequent corner button reach the corner itself**, since the screen edge stops the pointer.
 
 ### Consistency
 
@@ -92,5 +109,6 @@ These are preferences, not faults. Use them when building something new and the 
 
 - Gary Simon's seven fundamentals (white space, alignment, contrast, scale, typography, color, visual hierarchy), from [Learn UI Design Fundamentals](https://www.coursera.org/learn/learn-ui-design-fundamentals).
 - [A post by grant (@gwevans6)](https://x.com/gwevans6/status/2135441238375489556) on the UI corrections repeated most across about 4,000 of their Claude Code sessions.
+- [A post by Luckforest (@the_luckforest)](https://x.com/the_luckforest/status/2136854435271692576) on UI details AI skips by default, the basis for most of the interaction details.
 
 The merge, wording and procedure are ours.
