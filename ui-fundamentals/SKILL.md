@@ -39,7 +39,10 @@ Report what was wrong, what changed and which states you could not check. Don't 
 - **One dominant element per view**, and at most one filled primary button. Make it dominant through size, position and space before weight, color or a box.
 - **The anchor is content, not decoration.** Minimal does not mean uniform: quiet the surroundings so the most important thing can be large and high contrast. If everything is equally muted, the screen is bland, and an ornament won't fix it.
 - **Spacing shows grouping.** Related items sit close, with clearly larger gaps between groups. Put each control next to the thing it changes.
-- **Align exactly.** Measure edges instead of judging by eye. Sibling controls share a size.
+- **Align exactly.** Measure edges instead of judging by eye. Sibling controls share a size. In a sidebar or list, icons, labels and counts each get one column, shared by headings and rows.
+- **Keep matching parts of side-by-side cards level.** Reserve the same number of lines for each title, so prices and buttons line up when one name wraps.
+- **Nested corners share a center.** Inner radius is the outer radius minus the padding between them, and never below zero. Otherwise the border looks thicker or thinner at the corners.
+- **Panels don't cover what the view is about.** Fit a map or canvas to the area left visible, so a route shows both its start and its end.
 - **Main content is visible without scrolling** on a 14-inch laptop.
 - **Use the available width.** Use the shared page container, and don't wrap or truncate UI text while there is room. Long-form reading text is the exception: keep it to roughly 60 to 75 characters per line.
 - **Nothing shifts.** Reserve space for loading, hover and selected states. Don't change font weight on selection, because it changes the text width.
@@ -61,6 +64,9 @@ Report what was wrong, what changed and which states you could not check. Don't 
 - **Separate with space before borders**, and never nest bordered boxes. If a card still needs an edge, try a soft shadow first; in dark themes, where shadows barely show, use a slightly lighter surface. An input inside a card is fine; a bordered icon tile inside a bordered row is not.
 - **Badge only an exception the user must notice**, never the default case or plain metadata.
 - **Color carries meaning.** Start from neutrals and one accent for actions and selection. Other colors mark states such as errors. Check contrast in each theme: at least 4.5:1 for body text and 3:1 for the outlines and marks needed to read a control.
+- **Marks show the real values.** A smoothed line must not rise above or dip below the measured points. Rounded line ends extend past a segment, so shorten each end by half the line width to keep the gaps open.
+- **Start a time axis where it won't split the event.** Sleep drawn from noon to noon stays one bar; from midnight it breaks in two.
+- **Leave four blank modules around a QR code**, a module being one of its small squares, so it scans reliably.
 - **Icons match their meaning.** Remove decorative ones, and give icon-only controls an accessible name.
 
 ### Behavior
@@ -83,9 +89,10 @@ These rarely appear unless someone asks for them. Add the ones the screen's own 
 - **Accept any reasonable format.** Let people type or paste spaces and dashes, then clean the value up. Display long numbers in groups, such as a card number in fours.
 - **Dragged items snap into place** when they get close to a target.
 - **Motion starts fast and ends slow**, and its direction has a meaning: forward slides left, back slides right, reversed in right-to-left languages. Respect the reduced motion setting.
+- **Objects rotate around their own center**, so a product view spins in place instead of drifting.
 - **Images load from blurred to sharp** in space that is already reserved.
 - **Fade the edge of a scrolling list** when more lies beyond it, and remove the fade at the end.
-- **Center icons by eye** when equal margins look off, as with a play triangle. This is the exception to measuring edges.
+- **Center icons by eye** when equal margins look off, as with a play triangle. Crop portraits so the eyes sit at the same height and the faces are the same size. These are the exceptions to measuring edges.
 - **Balance headline lines** so no word is left alone (`text-wrap: balance`).
 - **In a full-screen app, let a frequent corner button reach the corner itself**, since the screen edge stops the pointer.
 
@@ -110,5 +117,6 @@ These are preferences, not faults. Use them when building something new and the 
 - Gary Simon's seven fundamentals (white space, alignment, contrast, scale, typography, color, visual hierarchy), from [Learn UI Design Fundamentals](https://www.coursera.org/learn/learn-ui-design-fundamentals).
 - [A post by grant (@gwevans6)](https://x.com/gwevans6/status/2135441238375489556) on the UI corrections repeated most across about 4,000 of their Claude Code sessions, and [a shorter follow-up](https://x.com/gwevans6/status/2136563933653688808).
 - [A post by Luckforest (@the_luckforest)](https://x.com/the_luckforest/status/2136854435271692576) on UI details AI skips by default, the basis for most of the interaction details.
+- [A post by jaimin (@jaimintf)](https://x.com/jaimintf/status/2136486360114659450) with ten before and after videos on alignment, geometry and honest charts.
 
 The merge, wording and procedure are ours.
