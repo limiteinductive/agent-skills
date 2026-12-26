@@ -68,7 +68,7 @@ Report what was wrong, what changed and which states you could not check. Don't 
 - **Make the whole row clickable** when it opens something, with a cue visible before hover.
 - **Summary first.** Cap long lists with "Show more".
 - **Use one skeleton that matches the final layout.** Don't chain skeletons or flash an empty state while loading.
-- **Hide a section that doesn't apply.** Show an empty state only when the user can add the missing data, and give it the button that does so.
+- **Hide a section that doesn't apply.** Show an empty state only when the user can add the missing data. Say what they will get once they do, instead of only "Nothing here yet", and give it the button that does so.
 - **Never open a modal from a modal.** Use a step in the same modal, an inline edit or a page.
 - **On the web, keep tabs and filters in the URL** so a view can be shared and survives a refresh.
 
@@ -108,7 +108,7 @@ These are preferences, not faults. Use them when building something new and the 
 ## Sources
 
 - Gary Simon's seven fundamentals (white space, alignment, contrast, scale, typography, color, visual hierarchy), from [Learn UI Design Fundamentals](https://www.coursera.org/learn/learn-ui-design-fundamentals).
-- [A post by grant (@gwevans6)](https://x.com/gwevans6/status/2135441238375489556) on the UI corrections repeated most across about 4,000 of their Claude Code sessions.
+- [A post by grant (@gwevans6)](https://x.com/gwevans6/status/2135441238375489556) on the UI corrections repeated most across about 4,000 of their Claude Code sessions, and [a shorter follow-up](https://x.com/gwevans6/status/2136563933653688808).
 - [A post by Luckforest (@the_luckforest)](https://x.com/the_luckforest/status/2136854435271692576) on UI details AI skips by default, the basis for most of the interaction details.
 
 The merge, wording and procedure are ours.
