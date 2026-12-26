@@ -18,6 +18,7 @@ See the [causal-read page](causal-read/README.md) (or the standalone [limiteindu
 
 | Skill | Use it to |
 |---|---|
+| [additive](additive/SKILL.md) | Build writing or graphs only from what you ask for, with nothing added |
 | [adhd-focus](adhd-focus/SKILL.md) | Get unstuck and work in short, single-task sprints |
 | [agent-harness](agent-harness/SKILL.md) | Design or debug the runtime around an LLM agent |
 | [ax](ax/SKILL.md) | Improve tools, CLIs and docs that agents use |
