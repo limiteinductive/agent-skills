@@ -25,6 +25,7 @@ See the [causal-read page](causal-read/README.md) (or the standalone [limiteindu
 | [ax](ax/SKILL.md) | Improve tools, CLIs and docs that agents use |
 | [blog-post](blog-post/SKILL.md) | Write or edit a technical post in your own voice |
 | [causal-write](causal-write/SKILL.md) | Draft one sentence at a time without seeing later notes |
+| [extrapolate](extrapolate/SKILL.md) | Generalize a concrete win into sibling sites, consolidation wins, next-step directions, and boundary cases |
 | [human-spec](human-spec/SKILL.md) | Keep a human-written spec and decision log for an agent project |
 | [idea-basins](idea-basins/SKILL.md) | Track competing research directions and why some were dropped |
 | [illustrate](illustrate/SKILL.md) | Make clear HTML and SVG diagrams |

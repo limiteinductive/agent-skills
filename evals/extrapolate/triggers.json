@@ -1,0 +1,99 @@
+{
+  "skill": "extrapolate",
+  "cases": [
+    {
+      "id": "pos-01-direction",
+      "should_trigger": true,
+      "prompt": "Replacing that wall-clock timer with an event check inside the cold pass worked well. What else can we do in this direction?"
+    },
+    {
+      "id": "pos-02-where-else",
+      "should_trigger": true,
+      "prompt": "Moving schema validation into the single loader killed three bugs. Where else in this repo does that pay off?"
+    },
+    {
+      "id": "pos-03-piggyback",
+      "should_trigger": true,
+      "prompt": "That audit now rides along on the milestone pass for free. Anything else that could share work there?"
+    },
+    {
+      "id": "pos-04-limits",
+      "should_trigger": true,
+      "prompt": "Batching those writes cut latency in half. How far does this pattern generalize before it breaks?"
+    },
+    {
+      "id": "pos-05-non-code",
+      "should_trigger": true,
+      "prompt": "Cutting step-by-step rules from that prompt improved tool choice. Sweep our other prompts and docs in that direction."
+    },
+    {
+      "id": "pos-06-mixed-named-plus-sweep",
+      "should_trigger": true,
+      "prompt": "Apply this null guard to auth.ts and billing.ts, then tell me where else in the repo the same pattern applies."
+    },
+    {
+      "id": "pos-07-resume-resweep",
+      "should_trigger": true,
+      "prompt": "We landed items 1 and 3 from your earlier map. Re-check what is still worth doing and what newly unlocked."
+    },
+    {
+      "id": "pos-08-proposal",
+      "should_trigger": true,
+      "prompt": "I think moving this read into the cold scan would eliminate duplicate I/O. Where else might that idea apply?"
+    },
+    {
+      "id": "neg-01-loss-curve",
+      "should_trigger": false,
+      "expected_sibling": null,
+      "prompt": "Extrapolate this training loss curve to 10x compute and estimate where it plateaus."
+    },
+    {
+      "id": "neg-02-scipy-forecast",
+      "should_trigger": false,
+      "expected_sibling": null,
+      "prompt": "Use scipy to extrapolate Q4 revenue beyond the observed points in revenue.csv."
+    },
+    {
+      "id": "neg-03-named-files-only",
+      "should_trigger": false,
+      "expected_sibling": null,
+      "prompt": "Apply the exact same null check to auth.ts and billing.ts and stop there."
+    },
+    {
+      "id": "neg-04-unseeded-audit",
+      "should_trigger": false,
+      "expected_sibling": null,
+      "prompt": "Look through this repo and tell me what could be simplified."
+    },
+    {
+      "id": "neg-05-learn",
+      "should_trigger": false,
+      "expected_sibling": "learn",
+      "prompt": "That approach worked well. Save it as a standing rule so we do it this way in future sessions."
+    },
+    {
+      "id": "neg-06-theorize",
+      "should_trigger": false,
+      "expected_sibling": "theorize",
+      "prompt": "We have patched this scheduler six times and every fix breaks another case. What underlying concept are we missing?"
+    },
+    {
+      "id": "neg-07-idea-basins",
+      "should_trigger": false,
+      "expected_sibling": "idea-basins",
+      "prompt": "Track the four competing cache architectures we are weighing and why two were killed."
+    },
+    {
+      "id": "neg-08-agent-harness",
+      "should_trigger": false,
+      "expected_sibling": "agent-harness",
+      "prompt": "Audit our agent wake loop for idle spend, missing TTLs, and dropped verdicts."
+    },
+    {
+      "id": "neg-09-ax",
+      "should_trigger": false,
+      "expected_sibling": "ax",
+      "prompt": "Agents keep misusing our CLI flags and failing silently on errors. Audit the CLI interface."
+    }
+  ]
+}

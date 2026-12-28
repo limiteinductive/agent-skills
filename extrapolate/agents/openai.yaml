@@ -1,0 +1,4 @@
+interface:
+  display_name: "Extrapolate"
+  short_description: "Find where else a fix or design insight applies"
+  default_prompt: "Use $extrapolate to find where else this win pays off, what can share work, and what to leave alone."
