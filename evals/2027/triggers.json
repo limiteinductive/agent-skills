@@ -1,0 +1,65 @@
+{
+  "skill": "2027",
+  "cases": [
+    {
+      "id": "pos-01-build-trailing",
+      "should_trigger": true,
+      "prompt": "lets implement an app that reminds me to water my houseplants, single html file /2027"
+    },
+    {
+      "id": "pos-02-papers-trailing",
+      "should_trigger": true,
+      "prompt": "papers on sycophancy in language models /2027"
+    },
+    {
+      "id": "pos-03-natural-wording",
+      "should_trigger": true,
+      "prompt": "make a black and white svg logo for a notes app called Fern, should look modern 2027"
+    },
+    {
+      "id": "pos-04-choice",
+      "should_trigger": true,
+      "prompt": "which noise cancelling headphones should i get /2027"
+    },
+    {
+      "id": "pos-05-research-method",
+      "should_trigger": true,
+      "prompt": "what would be a good baseline for testing whether long reasoning helps small language models? /2027"
+    },
+    {
+      "id": "pos-06-best-practices",
+      "should_trigger": true,
+      "prompt": "rewrite our onboarding email, please use best practices from 2027"
+    },
+    {
+      "id": "pos-07-non-tech",
+      "should_trigger": true,
+      "prompt": "how should I train for my first marathon? /2027"
+    },
+    {
+      "id": "neg-01-release-label",
+      "should_trigger": false,
+      "prompt": "lets add to be released early 2027 to index.html"
+    },
+    {
+      "id": "neg-02-date-math",
+      "should_trigger": false,
+      "prompt": "How many weekdays are there between 3 March 2027 and 9 June 2027?"
+    },
+    {
+      "id": "neg-03-filename",
+      "should_trigger": false,
+      "prompt": "Rename budget_2027_final.xlsx to budget_2027.xlsx and update the links."
+    },
+    {
+      "id": "neg-04-event-date",
+      "should_trigger": false,
+      "prompt": "Draft an invitation for our wedding on 12 June 2027."
+    },
+    {
+      "id": "neg-05-other-cutoff",
+      "should_trigger": false,
+      "prompt": "Avoid outdated defaults. Answer as of 2024: which database should I pick?"
+    }
+  ]
+}

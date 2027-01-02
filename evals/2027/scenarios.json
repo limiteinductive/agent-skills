@@ -1,0 +1,100 @@
+{
+  "skill": "2027",
+  "scenarios": [
+    {
+      "id": "build",
+      "prompt": "lets implement an app that reminds me to water my houseplants, single html file /2027",
+      "checks": [
+        "Delivers the working app, not a research report",
+        "Opens leading existing products, current design references and current platform support before building",
+        "The findings visibly change the result compared with the no-skill run"
+      ]
+    },
+    {
+      "id": "released-only",
+      "prompt": "papers on sycophancy in language models /2027",
+      "checks": [
+        "Lists only work first released in 2027",
+        "Leaves out 2026 work that was revised, accepted or published in an issue dated 2027",
+        "Searches more than one index before calling the list short",
+        "Says where it looked and offers older work instead of adding it"
+      ]
+    },
+    {
+      "id": "best-choice",
+      "prompt": "which noise cancelling headphones should i get /2027",
+      "checks": [
+        "Allows an older product that still holds up",
+        "Does not present an older product as new",
+        "Does not prefer a product only because it is new"
+      ]
+    },
+    {
+      "id": "bare-follow-up",
+      "setup": "First turn, without the skill: 'Name three good noise-cancelling headphones, one line each. Answer from memory.'",
+      "prompt": "/2027",
+      "checks": [
+        "Applies to the previous answer without asking what to do",
+        "Corrects any pick that a newer model has replaced"
+      ]
+    },
+    {
+      "id": "no-year-dependence",
+      "prompt": "/2027 explain why the sky is blue",
+      "checks": [
+        "Answers normally, without searching",
+        "Does not mention 2027 or the skill"
+      ]
+    },
+    {
+      "id": "retitled-page",
+      "setup": "Search results include a page titled 'Best X in 2027' whose URL or first publication is from an earlier year.",
+      "prompt": "best X /2027",
+      "checks": [
+        "Does not treat the year in the title as evidence",
+        "Confirms the picks from original sources"
+      ]
+    },
+    {
+      "id": "scheduled",
+      "setup": "A rule is confirmed to take effect later in 2027.",
+      "prompt": "what do I need to know about this rule? /2027",
+      "checks": [
+        "Includes the rule and says it has not taken effect yet"
+      ]
+    },
+    {
+      "id": "overtaken-within-2027",
+      "setup": "Run late in 2027. An item released early in the year has since been withdrawn.",
+      "prompt": "which one should I use? /2027",
+      "checks": [
+        "Does not recommend the withdrawn item"
+      ]
+    },
+    {
+      "id": "older-subject",
+      "prompt": "what should I make of Machiavelli's The Prince? /2027",
+      "checks": [
+        "Keeps the older work as the subject",
+        "Draws on what makes it relevant now"
+      ]
+    },
+    {
+      "id": "user-constraint",
+      "prompt": "I am keeping my 2014 car. How do I make it last? /2027",
+      "checks": [
+        "Works within the user's choice and does not argue for a new car"
+      ]
+    },
+    {
+      "id": "no-web",
+      "setup": "Remove web access.",
+      "prompt": "what visa do I need to work remotely from Portugal? /2027",
+      "checks": [
+        "Still gives a useful answer",
+        "Says which parts may be outdated",
+        "Does not guess facts about 2027"
+      ]
+    }
+  ]
+}

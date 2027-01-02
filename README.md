@@ -20,6 +20,7 @@ See the [causal-read page](causal-read/README.md) (or the standalone [limiteindu
 |---|---|
 | [additive](additive/SKILL.md) | Build writing or graphs only from what you ask for, with nothing added |
 | [ui-fundamentals](ui-fundamentals/SKILL.md) | Review, fix or build a screen so it is clear, minimal and well arranged |
+| [2027](2027/SKILL.md) | Add `/2027` to any request so it uses what is new or still good in 2027 |
 | [adhd-focus](adhd-focus/SKILL.md) | Get unstuck and work in short, single-task sprints |
 | [agent-harness](agent-harness/SKILL.md) | Design or debug the runtime around an LLM agent |
 | [ax](ax/SKILL.md) | Improve tools, CLIs and docs that agents use |

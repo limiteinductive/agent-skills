@@ -1,0 +1,4 @@
+interface:
+  display_name: "2027"
+  short_description: "Do any request with what is new or still good in 2027"
+  default_prompt: "Use $2027 to do this with what is new or still relevant in 2027."
