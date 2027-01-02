@@ -1,0 +1,4 @@
+interface:
+  display_name: "Learn"
+  short_description: "Turn a correction into a reusable rule or skill"
+  default_prompt: "Use $learn to find the broader lesson in this session, show me the card, and save it only after I approve."

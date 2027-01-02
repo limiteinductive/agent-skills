@@ -1,0 +1,71 @@
+{
+  "skill": "learn",
+  "cases": [
+    {
+      "id": "pos-01-slash",
+      "should_trigger": true,
+      "prompt": "/learn"
+    },
+    {
+      "id": "pos-02-dont-repeat",
+      "should_trigger": true,
+      "prompt": "That's the third time you've mocked the database in an integration test. Make sure it doesn't happen again."
+    },
+    {
+      "id": "pos-03-success",
+      "should_trigger": true,
+      "prompt": "That debugging order finally worked after two hours. Remember it for next time."
+    },
+    {
+      "id": "pos-04-stated",
+      "should_trigger": true,
+      "prompt": "/learn always run the formatter before you show me a diff"
+    },
+    {
+      "id": "pos-05-why",
+      "should_trigger": true,
+      "prompt": "Why do I have to keep telling you this? Can we learn from it?"
+    },
+    {
+      "id": "pos-06-mixed",
+      "should_trigger": true,
+      "prompt": "Fix the typo in the header, then learn from what went wrong with the release script."
+    },
+    {
+      "id": "neg-01-teach",
+      "should_trigger": false,
+      "expected_sibling": "study-mode",
+      "prompt": "I want to learn how attention works. Quiz me until I get it."
+    },
+    {
+      "id": "neg-02-explain",
+      "should_trigger": false,
+      "expected_sibling": null,
+      "prompt": "What did the authors learn from the ablation in section 4?"
+    },
+    {
+      "id": "neg-03-sweep",
+      "should_trigger": false,
+      "expected_sibling": "extrapolate",
+      "prompt": "That caching fix worked well. Where else in this repo does it apply?"
+    },
+    {
+      "id": "neg-04-only-fix",
+      "should_trigger": false,
+      "expected_sibling": null,
+      "prompt": "No, use the staging URL here. Just fix it, nothing to save."
+    },
+    {
+      "id": "neg-05-ml",
+      "should_trigger": false,
+      "expected_sibling": null,
+      "prompt": "Lower the learning rate to 3e-4 and restart the run."
+    },
+    {
+      "id": "neg-06-theory",
+      "should_trigger": false,
+      "expected_sibling": "theorize",
+      "prompt": "We keep patching this scheduler. Find the principle that removes the special cases."
+    }
+  ]
+}
